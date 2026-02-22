@@ -16,7 +16,7 @@ pub struct SetRecipeCommand {
 }
 
 pub async fn execute(cmd: SetRecipeCommand, conn: &ResolvedConnectionArgs) -> Result<()> {
-    let mut client = FactorioClient::connect(&conn.host, conn.port, &conn.password).await?;
+    let mut client = FactorioClient::connect(&conn.host, conn.port, &conn.password, "default").await?;
 
     // Check proximity before setting recipe
     client

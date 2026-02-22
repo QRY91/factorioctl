@@ -13,7 +13,7 @@ pub struct ExecCommand {
 }
 
 pub async fn execute(cmd: ExecCommand, conn: &ResolvedConnectionArgs) -> Result<()> {
-    let mut client = FactorioClient::connect(&conn.host, conn.port, &conn.password).await?;
+    let mut client = FactorioClient::connect(&conn.host, conn.port, &conn.password, "default").await?;
 
     let response = client.execute_lua(&cmd.lua).await?;
     println!("{}", response);

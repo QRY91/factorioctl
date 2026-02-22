@@ -30,6 +30,8 @@ struct ConnectionConfig {
     host: String,
     port: u16,
     password: String,
+    /// Agent identifier for multi-agent support
+    agent_id: String,
 }
 
 impl ConnectionConfig {
@@ -41,6 +43,7 @@ impl ConnectionConfig {
                 .and_then(|p| p.parse().ok())
                 .unwrap_or(27015),
             password: std::env::var("FACTORIO_RCON_PASSWORD").unwrap_or_default(),
+            agent_id: std::env::var("FACTORIO_AGENT_ID").unwrap_or_else(|_| "default".to_string()),
         }
     }
 }
@@ -565,7 +568,7 @@ impl FactorioMcp {
     }
 
     async fn connect(&self) -> Result<FactorioClient, String> {
-        FactorioClient::connect(&self.config.host, self.config.port, &self.config.password)
+        FactorioClient::connect(&self.config.host, self.config.port, &self.config.password, &self.config.agent_id)
             .await
             .map_err(|e| format!("Failed to connect: {}", e))
     }
@@ -926,7 +929,8 @@ impl FactorioMcp {
             let lua = factorioctl::client::lua::LuaCommand::get_power_coverage(
                 center.x as i32,
                 center.y as i32,
-                params.radius
+                params.radius,
+                &self.config.agent_id
             );
             match client.execute_lua(&lua).await {
                 Ok(result) => {
@@ -1067,6 +1071,21 @@ impl FactorioMcp {
             Err(e) => format!("Error: {}", e),
         };
         self.with_player_messages(result).await
+    }
+
+    /// List all active agent characters in the game.
+    #[tool(description = "List all agent characters currently active in the game. Shows agent_id, position, and health for each. Useful for multi-agent coordination.")]
+    async fn list_agents(&self) -> String {
+        let mut client = match self.connect().await {
+            Ok(c) => c,
+            Err(e) => return format!("Error: {}", e),
+        };
+
+        let lua = factorioctl::client::lua::LuaCommand::list_agents();
+        match client.execute_lua(&lua).await {
+            Ok(result) => result,
+            Err(e) => format!("Error: {}", e),
+        }
     }
 
     /// Get character inventory contents.
@@ -1636,7 +1655,7 @@ impl FactorioMcp {
             Err(e) => return self.with_player_messages(format!("Error: {}", e)).await,
         };
 
-        let lua = factorioctl::client::lua::LuaCommand::get_research_status();
+        let lua = factorioctl::client::lua::LuaCommand::get_research_status(&self.config.agent_id);
         let result = match client.execute_lua(&lua).await {
             Ok(result) => result,
             Err(e) => format!("Error: {}", e),
@@ -1655,7 +1674,7 @@ impl FactorioMcp {
             Err(e) => return self.with_player_messages(format!("Error: {}", e)).await,
         };
 
-        let lua = factorioctl::client::lua::LuaCommand::get_available_research();
+        let lua = factorioctl::client::lua::LuaCommand::get_available_research(&self.config.agent_id);
         let result = match client.execute_lua(&lua).await {
             Ok(result) => result,
             Err(e) => format!("Error: {}", e),
@@ -1674,7 +1693,7 @@ impl FactorioMcp {
             Err(e) => return self.with_player_messages(format!("Error: {}", e)).await,
         };
 
-        let lua = factorioctl::client::lua::LuaCommand::start_research(&params.technology);
+        let lua = factorioctl::client::lua::LuaCommand::start_research(&params.technology, &self.config.agent_id);
         let result = match client.execute_lua(&lua).await {
             Ok(result) => result,
             Err(e) => format!("Error: {}", e),
@@ -1693,7 +1712,7 @@ impl FactorioMcp {
             Err(e) => return self.with_player_messages(format!("Error: {}", e)).await,
         };
 
-        let lua = factorioctl::client::lua::LuaCommand::get_power_status(params.x, params.y, params.radius);
+        let lua = factorioctl::client::lua::LuaCommand::get_power_status(params.x, params.y, params.radius, &self.config.agent_id);
         let result = match client.execute_lua(&lua).await {
             Ok(result) => result,
             Err(e) => format!("Error: {}", e),
@@ -1710,7 +1729,7 @@ impl FactorioMcp {
             Err(e) => return self.with_player_messages(format!("Error: {}", e)).await,
         };
 
-        let lua = factorioctl::client::lua::LuaCommand::get_power_networks(params.x, params.y, params.radius);
+        let lua = factorioctl::client::lua::LuaCommand::get_power_networks(params.x, params.y, params.radius, &self.config.agent_id);
         let result = match client.execute_lua(&lua).await {
             Ok(result) => result,
             Err(e) => format!("Error: {}", e),
@@ -1728,7 +1747,7 @@ impl FactorioMcp {
             Err(e) => return self.with_player_messages(format!("Error: {}", e)).await,
         };
 
-        let lua = factorioctl::client::lua::LuaCommand::find_power_issues(params.x, params.y, params.radius);
+        let lua = factorioctl::client::lua::LuaCommand::find_power_issues(params.x, params.y, params.radius, &self.config.agent_id);
         let result = match client.execute_lua(&lua).await {
             Ok(result) => result,
             Err(e) => format!("Error: {}", e),
@@ -1747,7 +1766,7 @@ impl FactorioMcp {
             Err(e) => return self.with_player_messages(format!("Error: {}", e)).await,
         };
 
-        let lua = factorioctl::client::lua::LuaCommand::get_alerts(params.x, params.y, params.radius);
+        let lua = factorioctl::client::lua::LuaCommand::get_alerts(params.x, params.y, params.radius, &self.config.agent_id);
         let result = match client.execute_lua(&lua).await {
             Ok(result) => result,
             Err(e) => format!("Error: {}", e),
@@ -1793,7 +1812,7 @@ impl FactorioMcp {
 
             if broadcast_config.console {
                 let escaped = params.message.replace('\\', "\\\\").replace('"', "\\\"");
-                let lua = format!(r#"game.print("[Agent] {}")"#, escaped);
+                let lua = format!(r#"game.print("[{}] {}")"#, self.config.agent_id, escaped);
                 if let Err(e) = client.execute_lua(&lua).await {
                     results.push(format!("Console error: {}", e));
                 } else {
@@ -1805,18 +1824,17 @@ impl FactorioMcp {
                 let escaped = params.message.replace('\\', "\\\\").replace('"', "\\\"");
                 let lua = format!(
                     r#"
-local player = game.players[1]
-if player and player.character and player.character.valid then
-    player.create_local_flying_text{{
+local c = factorioctl_get_character("{}")
+if c and c.valid then
+    c.surface.create_entity{{
+        name = "flying-text",
+        position = {{ c.position.x, c.position.y - 2 }},
         text = "{}",
-        position = {{ player.character.position.x, player.character.position.y - 2 }},
-        color = {{ r = 0.8, g = 0.8, b = 1.0 }},
-        speed = 0.3,
-        time_to_live = 300
+        color = {{ r = 0.8, g = 0.8, b = 1.0 }}
     }}
 end
 "#,
-                    escaped
+                    self.config.agent_id, escaped
                 );
                 if let Err(e) = client.execute_lua(&lua).await {
                     results.push(format!("Flying text error: {}", e));
@@ -1920,6 +1938,7 @@ end
             bounds: Area::new(params.x1, params.y1, params.x2, params.y2),
             description: params.description,
             created_tick: 0, // Could get from game if connected
+            created_by: Some(self.config.agent_id.clone()),
         };
 
         memory.set_zone(zone);
@@ -2348,6 +2367,7 @@ end
             params.clear_trees,
             params.clear_rocks,
             params.dry_run,
+            &self.config.agent_id,
         );
 
         let result = match client.execute_lua(&lua).await {
@@ -2388,13 +2408,16 @@ impl ServerHandler for FactorioMcp {
                 ..Default::default()
             },
             server_info: rmcp::model::Implementation {
-                name: "factorio-mcp".to_string(),
+                name: format!("factorio-mcp-{}", self.config.agent_id),
                 version: env!("CARGO_PKG_VERSION").to_string(),
                 title: None,
                 icons: None,
                 website_url: None,
             },
-            instructions: Some("Factorio game control server. Use these tools to interact with a running Factorio game.".to_string()),
+            instructions: Some(format!(
+                "Factorio game control server for agent '{}'. Use these tools to interact with a running Factorio game.",
+                self.config.agent_id
+            )),
         }
     }
 }

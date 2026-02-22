@@ -74,6 +74,10 @@ pub struct CharacterStatus {
     /// Whether the character is currently mining
     #[serde(default)]
     pub mining: Option<bool>,
+
+    /// Surface the character is on
+    #[serde(default)]
+    pub surface: Option<String>,
 }
 
 /// Result of a mining operation

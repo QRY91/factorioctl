@@ -27,11 +27,13 @@ pub struct FactorioClient {
     rcon: RconClient,
     /// Use /c instead of /silent-command (shows commands in console)
     debug_commands: bool,
+    /// Agent identifier for multi-agent support
+    pub agent_id: String,
 }
 
 impl FactorioClient {
     /// Connect to a Factorio server
-    pub async fn connect(host: &str, port: u16, password: &str) -> Result<Self> {
+    pub async fn connect(host: &str, port: u16, password: &str, agent_id: &str) -> Result<Self> {
         let mut rcon = RconClient::connect(host, port, password).await?;
 
         // Load config to check debug_commands setting
@@ -42,7 +44,13 @@ impl FactorioClient {
         // Send warmup command (first command after connection may get dropped)
         let _ = rcon.execute("/silent-command").await;
 
-        Ok(Self { rcon, debug_commands })
+        let mut client = Self { rcon, debug_commands, agent_id: agent_id.to_string() };
+
+        // Register multi-agent character helpers (idempotent)
+        let helpers_lua = LuaCommand::register_character_helpers();
+        let _ = client.execute_lua(&helpers_lua).await;
+
+        Ok(client)
     }
 
     /// Close the connection
@@ -101,7 +109,7 @@ impl FactorioClient {
         entity_type: Option<&str>,
         name: Option<&str>,
     ) -> Result<Vec<Entity>> {
-        let lua = LuaCommand::find_entities(area, entity_type, name);
+        let lua = LuaCommand::find_entities(area, entity_type, name, &self.agent_id);
         let response = self.execute_lua(&lua).await?;
         let entities: Vec<Entity> = serde_json::from_str(&response)?;
         Ok(entities)
@@ -109,7 +117,7 @@ impl FactorioClient {
 
     /// Get a specific entity by unit number
     pub async fn get_entity(&mut self, unit_number: u32) -> Result<Entity> {
-        let lua = LuaCommand::get_entity(unit_number);
+        let lua = LuaCommand::get_entity(unit_number, &self.agent_id);
         let response = self.execute_lua(&lua).await?;
         let entity: Entity = serde_json::from_str(&response)?;
         Ok(entity)
@@ -117,7 +125,7 @@ impl FactorioClient {
 
     /// Get an entity's inventories
     pub async fn get_entity_inventory(&mut self, unit_number: u32) -> Result<serde_json::Value> {
-        let lua = LuaCommand::get_entity_inventory(unit_number);
+        let lua = LuaCommand::get_entity_inventory(unit_number, &self.agent_id);
         let response = self.execute_lua(&lua).await?;
         let result: serde_json::Value = serde_json::from_str(&response)?;
         Ok(result)
@@ -131,7 +139,7 @@ impl FactorioClient {
         area: Area,
         resource_type: Option<&str>,
     ) -> Result<Vec<ResourcePatch>> {
-        let lua = LuaCommand::find_resources(area, resource_type);
+        let lua = LuaCommand::find_resources(area, resource_type, &self.agent_id);
         let response = self.execute_lua(&lua).await?;
         let resources: Vec<ResourcePatch> = serde_json::from_str(&response)?;
         Ok(resources)
@@ -143,7 +151,7 @@ impl FactorioClient {
         resource_name: &str,
         from: Position,
     ) -> Result<ResourcePatch> {
-        let lua = LuaCommand::find_nearest_resource(resource_name, from);
+        let lua = LuaCommand::find_nearest_resource(resource_name, from, &self.agent_id);
         let response = self.execute_lua(&lua).await?;
         let resource: ResourcePatch = serde_json::from_str(&response)?;
         Ok(resource)
@@ -153,7 +161,7 @@ impl FactorioClient {
 
     /// Get tiles in an area
     pub async fn get_tiles(&mut self, area: Area) -> Result<Vec<Tile>> {
-        let lua = LuaCommand::get_tiles(area);
+        let lua = LuaCommand::get_tiles(area, &self.agent_id);
         let response = self.execute_lua(&lua).await?;
         let tiles: Vec<Tile> = serde_json::from_str(&response)?;
         Ok(tiles)
@@ -161,7 +169,7 @@ impl FactorioClient {
 
     /// Get a specific tile
     pub async fn get_tile(&mut self, position: Position) -> Result<Tile> {
-        let lua = LuaCommand::get_tile(position);
+        let lua = LuaCommand::get_tile(position, &self.agent_id);
         let response = self.execute_lua(&lua).await?;
         let tile: Tile = serde_json::from_str(&response)?;
         Ok(tile)
@@ -266,7 +274,7 @@ impl FactorioClient {
         &mut self,
         area: Area,
     ) -> Result<crate::world::NativeBlueprintExport> {
-        let lua = LuaCommand::create_native_blueprint(area);
+        let lua = LuaCommand::create_native_blueprint(area, &self.agent_id);
         let response = self.execute_lua(&lua).await?;
         if response.contains("\"error\"") {
             #[derive(serde::Deserialize)]
@@ -286,7 +294,7 @@ impl FactorioClient {
         name: &str,
         area: Area,
     ) -> Result<crate::world::BlueprintSaveResult> {
-        let lua = LuaCommand::save_blueprint(name, area);
+        let lua = LuaCommand::save_blueprint(name, area, &self.agent_id);
         let response = self.execute_lua(&lua).await?;
         let result: crate::world::BlueprintSaveResult = serde_json::from_str(&response)?;
         Ok(result)
@@ -315,7 +323,7 @@ impl FactorioClient {
         position: Position,
         direction: u8,
     ) -> Result<crate::world::BlueprintPlaceResult> {
-        let lua = LuaCommand::place_blueprint(name, position, direction);
+        let lua = LuaCommand::place_blueprint(name, position, direction, &self.agent_id);
         let response = self.execute_lua(&lua).await?;
         let result: crate::world::BlueprintPlaceResult = serde_json::from_str(&response)?;
         Ok(result)
@@ -328,7 +336,7 @@ impl FactorioClient {
         position: Position,
         direction: u8,
     ) -> Result<crate::world::BlueprintPlaceResult> {
-        let lua = LuaCommand::import_blueprint(bp_string, position, direction);
+        let lua = LuaCommand::import_blueprint(bp_string, position, direction, &self.agent_id);
         let response = self.execute_lua(&lua).await?;
         let result: crate::world::BlueprintPlaceResult = serde_json::from_str(&response)?;
         Ok(result)
@@ -350,7 +358,7 @@ impl FactorioClient {
 
     /// Initialize character entity
     pub async fn init_character(&mut self) -> Result<Entity> {
-        let lua = LuaCommand::init_character();
+        let lua = LuaCommand::init_character(&self.agent_id);
         let response = self.execute_lua(&lua).await?;
         let entity: Entity = serde_json::from_str(&response)?;
         Ok(entity)
@@ -358,21 +366,21 @@ impl FactorioClient {
 
     /// Teleport character to position
     pub async fn teleport_character(&mut self, position: Position) -> Result<()> {
-        let lua = LuaCommand::teleport_character(position);
+        let lua = LuaCommand::teleport_character(position, &self.agent_id);
         self.execute_lua(&lua).await?;
         Ok(())
     }
 
     /// Start walking character to position
     pub async fn walk_character(&mut self, position: Position) -> Result<()> {
-        let lua = LuaCommand::walk_character(position);
+        let lua = LuaCommand::walk_character(position, &self.agent_id);
         self.execute_lua(&lua).await?;
         Ok(())
     }
 
     /// Get character status
     pub async fn character_status(&mut self) -> Result<CharacterStatus> {
-        let lua = LuaCommand::character_status();
+        let lua = LuaCommand::character_status(&self.agent_id);
         let response = self.execute_lua(&lua).await?;
         let status: CharacterStatus = serde_json::from_str(&response)?;
         Ok(status)
@@ -380,7 +388,7 @@ impl FactorioClient {
 
     /// Get character inventory
     pub async fn character_inventory(&mut self) -> Result<Inventory> {
-        let lua = LuaCommand::character_inventory();
+        let lua = LuaCommand::character_inventory(&self.agent_id);
         let response = self.execute_lua(&lua).await?;
         let inventory: Inventory = serde_json::from_str(&response)?;
         Ok(inventory)
@@ -405,15 +413,12 @@ impl FactorioClient {
         // Mine using mine_entity (instant but reliable), also handles items on ground
         let mine_lua = format!(
             r#"
-local c = nil
-for _, p in pairs(game.connected_players) do
-    if p.character and p.character.valid then c = p.character break end
-end
-if not c then if not global then global = {{}} end c = global.factorioctl_character end
+local c = factorioctl_get_character("{}")
 if not (c and c.valid) then
     rcon.print('{{"success": false, "error": "No character"}}')
     return
 end
+local surface = c.surface
 
 local inv = c.get_main_inventory()
 local mined = 0
@@ -421,7 +426,7 @@ local picked_up = 0
 
 for i = 1, {} do
     -- First check for items on ground (item-entity type)
-    local items_on_ground = game.surfaces[1].find_entities_filtered{{
+    local items_on_ground = surface.find_entities_filtered{{
         position = {{ {}, {} }},
         radius = 3,
         type = "item-entity"
@@ -439,7 +444,7 @@ for i = 1, {} do
         end
     else
         -- Try resources first
-        local resources = game.surfaces[1].find_entities_filtered{{
+        local resources = surface.find_entities_filtered{{
             position = {{ {}, {} }},
             radius = 3,
             type = "resource"
@@ -449,7 +454,7 @@ for i = 1, {} do
         if #resources > 0 then
             target = resources[1]
         else
-            local entities = game.surfaces[1].find_entities_filtered{{
+            local entities = surface.find_entities_filtered{{
                 position = {{ {}, {} }},
                 radius = 3
             }}
@@ -472,7 +477,7 @@ end
 
 rcon.print('{{"success": true, "mined": ' .. mined .. ', "picked_up": ' .. picked_up .. '}}')
 "#,
-            count, position.x, position.y, position.x, position.y, position.x, position.y
+            self.agent_id, count, position.x, position.y, position.x, position.y, position.x, position.y
         );
 
         let _ = self.execute_lua(&mine_lua).await?;
@@ -501,14 +506,11 @@ rcon.print('{{"success": true, "mined": ' .. mined .. ', "picked_up": ' .. picke
             // Find nearest entity of type
             let find_lua = format!(
                 r#"
-local c = nil
-for _, p in pairs(game.connected_players) do
-    if p.character and p.character.valid then c = p.character break end
-end
-if not c then if not global then global = {{}} end c = global.factorioctl_character end
+local c = factorioctl_get_character("{}")
 if not (c and c.valid) then rcon.print("error") return end
+local surface = c.surface
 
-local entities = game.surfaces[1].find_entities_filtered{{
+local entities = surface.find_entities_filtered{{
     name = "{}",
     position = c.position,
     radius = 100
@@ -534,7 +536,7 @@ else
     rcon.print("none")
 end
 "#,
-                entity_type
+                self.agent_id, entity_type
             );
 
             let response = self.execute_lua(&find_lua).await?;
@@ -573,7 +575,7 @@ end
 
     /// Start crafting a recipe
     pub async fn craft(&mut self, recipe: &str, count: u32) -> Result<CraftResult> {
-        let lua = LuaCommand::craft(recipe, count);
+        let lua = LuaCommand::craft(recipe, count, &self.agent_id);
         let response = self.execute_lua(&lua).await?;
         let result: CraftResult = serde_json::from_str(&response)?;
         Ok(result)
@@ -581,7 +583,7 @@ end
 
     /// Wait for crafting to complete
     pub async fn wait_for_crafting(&mut self) -> Result<()> {
-        let lua = LuaCommand::wait_for_crafting();
+        let lua = LuaCommand::wait_for_crafting(&self.agent_id);
         self.execute_lua(&lua).await?;
         Ok(())
     }
@@ -595,7 +597,7 @@ end
         position: Position,
         direction: Direction,
     ) -> Result<Entity> {
-        let lua = LuaCommand::place_entity(entity_name, position, direction);
+        let lua = LuaCommand::place_entity(entity_name, position, direction, &self.agent_id);
         let response = self.execute_lua(&lua).await?;
         // Check for error response
         if response.contains("\"error\"") {
@@ -617,7 +619,7 @@ end
         position: Position,
         direction: Direction,
     ) -> Result<Entity> {
-        let lua = LuaCommand::place_ghost(entity_name, position, direction);
+        let lua = LuaCommand::place_ghost(entity_name, position, direction, &self.agent_id);
         let response = self.execute_lua(&lua).await?;
         if response.contains("\"error\"") {
             #[derive(serde::Deserialize)]
@@ -633,21 +635,21 @@ end
 
     /// Remove entity at position
     pub async fn remove_entity_at(&mut self, position: Position) -> Result<()> {
-        let lua = LuaCommand::remove_entity_at(position);
+        let lua = LuaCommand::remove_entity_at(position, &self.agent_id);
         self.execute_lua(&lua).await?;
         Ok(())
     }
 
     /// Remove entity by unit number
     pub async fn remove_entity(&mut self, unit_number: u32) -> Result<()> {
-        let lua = LuaCommand::remove_entity(unit_number);
+        let lua = LuaCommand::remove_entity(unit_number, &self.agent_id);
         self.execute_lua(&lua).await?;
         Ok(())
     }
 
     /// Rotate entity to a new direction
     pub async fn rotate_entity(&mut self, unit_number: u32, direction: u8) -> Result<()> {
-        let lua = LuaCommand::rotate_entity(unit_number, direction);
+        let lua = LuaCommand::rotate_entity(unit_number, direction, &self.agent_id);
         let response = self.execute_lua(&lua).await?;
         if response.contains("error") {
             anyhow::bail!("Failed to rotate entity: {}", response);
@@ -663,7 +665,7 @@ end
         count: u32,
         inventory_type: &str,
     ) -> Result<()> {
-        let lua = LuaCommand::insert_items(unit_number, item, count, inventory_type);
+        let lua = LuaCommand::insert_items(unit_number, item, count, inventory_type, &self.agent_id);
         self.execute_lua(&lua).await?;
         Ok(())
     }
@@ -676,7 +678,7 @@ end
         count: u32,
         inventory_type: &str,
     ) -> Result<u32> {
-        let lua = LuaCommand::extract_items(unit_number, item, count, inventory_type);
+        let lua = LuaCommand::extract_items(unit_number, item, count, inventory_type, &self.agent_id);
         let response = self.execute_lua(&lua).await?;
 
         #[derive(serde::Deserialize)]
@@ -698,7 +700,7 @@ end
 
     /// Set recipe on an assembling machine
     pub async fn set_recipe(&mut self, unit_number: u32, recipe: &str) -> Result<()> {
-        let lua = LuaCommand::set_recipe(unit_number, recipe);
+        let lua = LuaCommand::set_recipe(unit_number, recipe, &self.agent_id);
         self.execute_lua(&lua).await?;
         Ok(())
     }
@@ -722,7 +724,7 @@ end
         direction: Direction,
         belt_type: &str, // "input" for entry, "output" for exit
     ) -> Result<Entity> {
-        let lua = LuaCommand::place_underground_belt(entity_name, position, direction, belt_type);
+        let lua = LuaCommand::place_underground_belt(entity_name, position, direction, belt_type, &self.agent_id);
         let response = self.execute_lua(&lua).await?;
         // Check for error response
         if response.contains("\"error\"") {
@@ -810,25 +812,15 @@ end
 
     /// Get character's current position (uses first connected player or spawned character)
     pub async fn get_character_position(&mut self) -> Result<Position> {
-        let lua = r#"
-local c = nil
-for _, p in pairs(game.connected_players) do
-    if p.character and p.character.valid then
-        c = p.character
-        break
-    end
-end
-if not c then
-    if not global then global = {} end
-    c = global.factorioctl_character
-end
+        let lua = format!(r#"
+local c = factorioctl_get_character("{}")
 if c and c.valid then
     rcon.print(c.position.x .. "," .. c.position.y)
 else
     rcon.print("error")
 end
-"#;
-        let response = self.execute_lua(lua).await?;
+"#, self.agent_id);
+        let response = self.execute_lua(&lua).await?;
         let parts: Vec<&str> = response.trim().split(',').collect();
         if parts.len() != 2 {
             anyhow::bail!("No character available");
@@ -931,7 +923,7 @@ end
         let mut overshoot_count = 0;
 
         // Helper to stop walking
-        let stop_lua = "local c = nil for _, p in pairs(game.connected_players) do if p.character and p.character.valid then c = p.character break end end if not c then if not global then global = {} end c = global.factorioctl_character end if c then c.walking_state = {walking=false} end";
+        let stop_lua = format!("local c = factorioctl_get_character(\"{}\") if c and c.valid then c.walking_state = {{walking=false}} end", self.agent_id);
 
         for i in 0..500 {
             let pos = self.get_character_position().await?;
@@ -945,7 +937,7 @@ end
 
             // Check if arrived (generous tolerance of 3 tiles)
             if dist < 3.0 {
-                self.execute_lua(stop_lua).await?;
+                self.execute_lua(&stop_lua).await?;
                 return Ok(WalkResult {
                     arrived: true,
                     final_position: pos,
@@ -958,7 +950,7 @@ end
             if i > 2 && dist > last_dist + 0.5 {
                 overshoot_count += 1;
                 if overshoot_count >= 2 {
-                    self.execute_lua(stop_lua).await?;
+                    self.execute_lua(&stop_lua).await?;
                     return Ok(WalkResult {
                         arrived: dist < 5.0, // Close enough
                         final_position: pos,
@@ -974,7 +966,7 @@ end
             if i > 3 && step_dist < 0.01 && dist > 3.0 {
                 stuck_count += 1;
                 if stuck_count >= 3 {
-                    self.execute_lua(stop_lua).await?;
+                    self.execute_lua(&stop_lua).await?;
                     return Ok(WalkResult {
                         arrived: false,
                         final_position: pos,
@@ -1013,11 +1005,9 @@ end
 
             // Set walking state using Factorio's defines.direction
             let lua = format!(
-                r#"local c = nil
-for _, p in pairs(game.connected_players) do if p.character and p.character.valid then c = p.character break end end
-if not c then if not global then global = {{}} end c = global.factorioctl_character end
-if c then c.walking_state = {{walking=true, direction=defines.direction.{}}} end"#,
-                dir_name
+                r#"local c = factorioctl_get_character("{}")
+if c and c.valid then c.walking_state = {{walking=true, direction=defines.direction.{}}} end"#,
+                self.agent_id, dir_name
             );
             self.execute_lua(&lua).await?;
 
@@ -1025,9 +1015,8 @@ if c then c.walking_state = {{walking=true, direction=defines.direction.{}}} end
         }
 
         // Timeout
-        self.execute_lua(
-            "local c = nil for _, p in pairs(game.connected_players) do if p.character and p.character.valid then c = p.character break end end if not c then if not global then global = {} end c = global.factorioctl_character end if c then c.walking_state = {walking=false} end"
-        ).await?;
+        let timeout_stop = format!("local c = factorioctl_get_character(\"{}\") if c and c.valid then c.walking_state = {{walking=false}} end", self.agent_id);
+        self.execute_lua(&timeout_stop).await?;
         let pos = self.get_character_position().await?;
         Ok(WalkResult {
             arrived: false,
@@ -1051,12 +1040,11 @@ if c then c.walking_state = {{walking=true, direction=defines.direction.{}}} end
             // Find nearest resource
             let find_lua = format!(
                 r#"
-local c = nil
-for _, p in pairs(game.connected_players) do if p.character and p.character.valid then c = p.character break end end
-if not c then if not global then global = {{}} end c = global.factorioctl_character end
+local c = factorioctl_get_character("{}")
 if not (c and c.valid) then rcon.print("error") return end
+local surface = c.surface
 
-local entities = game.surfaces[1].find_entities_filtered{{
+local entities = surface.find_entities_filtered{{
     name = "{}",
     position = c.position,
     radius = {}
@@ -1080,7 +1068,7 @@ else
     rcon.print("none")
 end
 "#,
-                resource_name, radius
+                self.agent_id, resource_name, radius
             );
 
             let response = self.execute_lua(&find_lua).await?;
@@ -1105,15 +1093,14 @@ end
             // Mine the resource using mine_entity (instant but reliable)
             let mine_lua = format!(
                 r#"
-local c = nil
-for _, p in pairs(game.connected_players) do if p.character and p.character.valid then c = p.character break end end
-if not c then if not global then global = {{}} end c = global.factorioctl_character end
+local c = factorioctl_get_character("{}")
 if not (c and c.valid) then
     rcon.print("no_char")
     return
 end
+local surface = c.surface
 
-local resources = game.surfaces[1].find_entities_filtered{{
+local resources = surface.find_entities_filtered{{
     position = {{ x = {}, y = {} }},
     radius = 0.5,
     type = "resource"
@@ -1125,7 +1112,7 @@ else
     rcon.print("no_resource")
 end
 "#,
-                target_pos.x, target_pos.y
+                self.agent_id, target_pos.x, target_pos.y
             );
             let mine_result = self.execute_lua(&mine_lua).await?;
 
@@ -1137,25 +1124,23 @@ end
         }
 
         // Get final inventory
-        let inv_lua = r#"
-local c = nil
-for _, p in pairs(game.connected_players) do if p.character and p.character.valid then c = p.character break end end
-if not c then if not global then global = {} end c = global.factorioctl_character end
-if not (c and c.valid) then rcon.print('{"items":[]}') return end
+        let inv_lua = format!(r#"
+local c = factorioctl_get_character("{}")
+if not (c and c.valid) then rcon.print('{{"items":[]}}') return end
 local inv = c.get_main_inventory()
-local items = {}
+local items = {{}}
 if inv then
     for _, item in pairs(inv.get_contents()) do
-        table.insert(items, { name = item.name, count = item.count })
+        table.insert(items, {{ name = item.name, count = item.count }})
     end
 end
 if #items == 0 then
-    rcon.print('{"items":[]}')
+    rcon.print('{{"items":[]}}')
 else
-    rcon.print(helpers.table_to_json({ items = items }))
+    rcon.print(helpers.table_to_json({{ items = items }}))
 end
-"#;
-        let inv_response = self.execute_lua(inv_lua).await?;
+"#, self.agent_id);
+        let inv_response = self.execute_lua(&inv_lua).await?;
         #[derive(serde::Deserialize)]
         struct InvResult {
             items: Vec<crate::world::InventoryItem>,
@@ -1188,13 +1173,13 @@ end
 
         let lua = format!(
             r#"
-if not global then global = {{}} end
-local c = global.factorioctl_character
+local c = factorioctl_get_character("{agent_id}")
 if not (c and c.valid) then
     rcon.print('{{"placed":0,"total":{count},"entities":[],"errors":["No character"]}}')
     return
 end
 
+local surface = c.surface
 local inv = c.get_main_inventory()
 local drill_count = 0
 for _, item in pairs(inv.get_contents()) do
@@ -1207,7 +1192,7 @@ if drill_count < {count} then
 end
 
 -- Find resource tiles
-local resources = game.surfaces[1].find_entities_filtered{{
+local resources = surface.find_entities_filtered{{
     name = "{resource}",
     position = {{{near_x}, {near_y}}},
     radius = 100
@@ -1240,7 +1225,7 @@ for _, res in pairs(resources) do
 
     if not used_positions[key] then
         -- Check if can place
-        local can = game.surfaces[1].can_place_entity{{
+        local can = surface.can_place_entity{{
             name = "{drill_type}",
             position = {{px, py}},
             direction = {direction},
@@ -1248,7 +1233,7 @@ for _, res in pairs(resources) do
         }}
 
         if can then
-            local e = game.surfaces[1].create_entity{{
+            local e = surface.create_entity{{
                 name = "{drill_type}",
                 position = {{px, py}},
                 direction = {direction},
@@ -1282,7 +1267,8 @@ rcon.print(helpers.table_to_json({{
             resource = resource,
             near_x = near_pos.0,
             near_y = near_pos.1,
-            direction = dir.to_factorio()
+            direction = dir.to_factorio(),
+            agent_id = self.agent_id
         );
 
         let response = self.execute_lua(&lua).await?;
@@ -1309,13 +1295,13 @@ rcon.print(helpers.table_to_json({{
 
         let lua = format!(
             r#"
-if not global then global = {{}} end
-local c = global.factorioctl_character
+local c = factorioctl_get_character("{agent_id}")
 if not (c and c.valid) then
     rcon.print('{{"placed":0,"total":{count},"entities":[],"errors":["No character"]}}')
     return
 end
 
+local surface = c.surface
 local inv = c.get_main_inventory()
 local furnace_count = 0
 for _, item in pairs(inv.get_contents()) do
@@ -1335,14 +1321,14 @@ for i = 0, {count} - 1 do
     local px = {start_x} + i * {dx}
     local py = {start_y} + i * {dy}
 
-    local can = game.surfaces[1].can_place_entity{{
+    local can = surface.can_place_entity{{
         name = "{furnace_type}",
         position = {{px, py}},
         force = c.force
     }}
 
     if can then
-        local e = game.surfaces[1].create_entity{{
+        local e = surface.create_entity{{
             name = "{furnace_type}",
             position = {{px, py}},
             force = c.force
@@ -1374,7 +1360,8 @@ rcon.print(helpers.table_to_json({{
             start_x = start.0,
             start_y = start.1,
             dx = dx,
-            dy = dy
+            dy = dy,
+            agent_id = self.agent_id
         );
 
         let response = self.execute_lua(&lua).await?;
@@ -1427,7 +1414,8 @@ rcon.print(helpers.table_to_json({{
     /// Get items on transport belts in an area
     pub async fn get_belt_contents(&mut self, area: Area) -> Result<BeltContentsResult> {
         let lua = format!(
-            r#"local belts = game.surfaces[1].find_entities_filtered{{area = {{{{{}, {}}}, {{{}, {}}}}}, type = "transport-belt"}}
+            r#"{}
+local belts = surface.find_entities_filtered{{area = {{{{{}, {}}}, {{{}, {}}}}}, type = "transport-belt"}}
 local belt_items = {{}}
 local item_totals = {{}}
 local total_items = 0
@@ -1453,6 +1441,7 @@ for item_name, count in pairs(item_totals) do
     table.insert(summary, {{name = item_name, count = count}})
 end
 rcon.print(helpers.table_to_json({{belt_count = #belts, total_items = total_items, item_summary = summary, belts = belt_items}}))"#,
+            LuaCommand::surface_preamble(&self.agent_id),
             area.left_top.x,
             area.left_top.y,
             area.right_bottom.x,
@@ -1466,7 +1455,7 @@ rcon.print(helpers.table_to_json({{belt_count = #belts, total_items = total_item
 
     /// Get items on transport belts with lane separation
     pub async fn get_belt_lane_contents(&mut self, area: Area) -> Result<BeltLaneContentsResult> {
-        let lua = LuaCommand::get_belt_lane_contents(area);
+        let lua = LuaCommand::get_belt_lane_contents(area, &self.agent_id);
         let response = self.execute_lua(&lua).await?;
 
         // Parse the raw belt data

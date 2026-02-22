@@ -230,6 +230,9 @@ pub struct Zone {
     pub description: Option<String>,
     /// Game tick when this zone was created
     pub created_tick: u64,
+    /// Agent that created this zone (for multi-agent tracking)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_by: Option<String>,
 }
 
 impl Zone {
@@ -241,6 +244,7 @@ impl Zone {
             bounds,
             description: None,
             created_tick: 0,
+            created_by: None,
         }
     }
 

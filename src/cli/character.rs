@@ -41,7 +41,7 @@ pub enum CharacterSubcommand {
 }
 
 pub async fn execute(cmd: CharacterCommand, conn: &ResolvedConnectionArgs) -> Result<()> {
-    let mut client = FactorioClient::connect(&conn.host, conn.port, &conn.password).await?;
+    let mut client = FactorioClient::connect(&conn.host, conn.port, &conn.password, "default").await?;
 
     match cmd.command {
         CharacterSubcommand::Init => {

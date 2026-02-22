@@ -122,7 +122,7 @@ pub async fn execute_clipboard(cmd: ClipboardCommand, _conn: &ResolvedConnection
 }
 
 pub async fn execute_copy(cmd: CopyCommand, conn: &ResolvedConnectionArgs) -> Result<()> {
-    let mut client = FactorioClient::connect(&conn.host, conn.port, &conn.password).await?;
+    let mut client = FactorioClient::connect(&conn.host, conn.port, &conn.password, "default").await?;
 
     let area = parse_area(&cmd.area)?;
     let origin = if let Some(o) = &cmd.origin {
@@ -190,7 +190,7 @@ pub async fn execute_copy(cmd: CopyCommand, conn: &ResolvedConnectionArgs) -> Re
 }
 
 pub async fn execute_paste(cmd: PasteCommand, conn: &ResolvedConnectionArgs) -> Result<()> {
-    let mut client = FactorioClient::connect(&conn.host, conn.port, &conn.password).await?;
+    let mut client = FactorioClient::connect(&conn.host, conn.port, &conn.password, "default").await?;
 
     // Load blueprint
     let path = cmd.from.unwrap_or_else(default_clipboard_path);

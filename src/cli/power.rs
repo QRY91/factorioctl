@@ -79,7 +79,7 @@ pub enum PowerSubcommand {
 }
 
 pub async fn execute(cmd: PowerCommand, conn: &ResolvedConnectionArgs) -> Result<()> {
-    let mut client = FactorioClient::connect(&conn.host, conn.port, &conn.password).await?;
+    let mut client = FactorioClient::connect(&conn.host, conn.port, &conn.password, "default").await?;
 
     match cmd.command {
         PowerSubcommand::Line { from, to, pole } => {
@@ -172,19 +172,19 @@ pub async fn execute(cmd: PowerCommand, conn: &ResolvedConnectionArgs) -> Result
         }
 
         PowerSubcommand::Status { x, y, radius } => {
-            let lua = LuaCommand::get_power_status(x, y, radius);
+            let lua = LuaCommand::get_power_status(x, y, radius, &client.agent_id);
             let response = client.execute_lua(&lua).await?;
             println!("{}", response);
         }
 
         PowerSubcommand::Issues { x, y, radius } => {
-            let lua = LuaCommand::find_power_issues(x, y, radius);
+            let lua = LuaCommand::find_power_issues(x, y, radius, &client.agent_id);
             let response = client.execute_lua(&lua).await?;
             println!("{}", response);
         }
 
         PowerSubcommand::Networks { x, y, radius } => {
-            let lua = LuaCommand::get_power_networks(x, y, radius);
+            let lua = LuaCommand::get_power_networks(x, y, radius, &client.agent_id);
             let response = client.execute_lua(&lua).await?;
             println!("{}", response);
         }

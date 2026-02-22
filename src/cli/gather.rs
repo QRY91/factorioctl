@@ -22,7 +22,7 @@ pub struct GatherCommand {
 }
 
 pub async fn execute(cmd: GatherCommand, conn: &ResolvedConnectionArgs) -> Result<()> {
-    let mut client = FactorioClient::connect(&conn.host, conn.port, &conn.password).await?;
+    let mut client = FactorioClient::connect(&conn.host, conn.port, &conn.password, "default").await?;
 
     let result = client.gather_resource(&cmd.resource, cmd.amount, cmd.radius).await?;
 

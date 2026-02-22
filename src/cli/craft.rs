@@ -22,7 +22,7 @@ pub struct CraftCommand {
 }
 
 pub async fn execute(cmd: CraftCommand, conn: &ResolvedConnectionArgs) -> Result<()> {
-    let mut client = FactorioClient::connect(&conn.host, conn.port, &conn.password).await?;
+    let mut client = FactorioClient::connect(&conn.host, conn.port, &conn.password, "default").await?;
 
     if let Some(recipe) = cmd.recipe {
         let result = client.craft(&recipe, cmd.count).await?;

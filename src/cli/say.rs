@@ -34,7 +34,7 @@ pub async fn execute(cmd: SayCommand, conn: &ResolvedConnectionArgs) -> Result<(
 
     // In-game display
     if do_console || do_flying_text {
-        let mut client = FactorioClient::connect(&conn.host, conn.port, &conn.password).await?;
+        let mut client = FactorioClient::connect(&conn.host, conn.port, &conn.password, "default").await?;
 
         if do_console {
             display_console(&mut client, &cmd.message).await?;

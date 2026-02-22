@@ -45,7 +45,7 @@ pub enum RouteSubcommand {
 }
 
 pub async fn execute(cmd: RouteCommand, conn: &ResolvedConnectionArgs) -> Result<()> {
-    let mut client = FactorioClient::connect(&conn.host, conn.port, &conn.password).await?;
+    let mut client = FactorioClient::connect(&conn.host, conn.port, &conn.password, "default").await?;
 
     match cmd.subcommand {
         RouteSubcommand::Belt {

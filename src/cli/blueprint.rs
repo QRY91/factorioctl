@@ -134,7 +134,7 @@ pub enum BlueprintSubcommand {
 }
 
 pub async fn execute(cmd: BlueprintCommand, conn: &ResolvedConnectionArgs) -> Result<()> {
-    let mut client = FactorioClient::connect(&conn.host, conn.port, &conn.password).await?;
+    let mut client = FactorioClient::connect(&conn.host, conn.port, &conn.password, "default").await?;
 
     match cmd.subcommand {
         BlueprintSubcommand::Apply {

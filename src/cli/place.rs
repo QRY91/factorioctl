@@ -24,7 +24,7 @@ pub struct PlaceCommand {
 }
 
 pub async fn execute(cmd: PlaceCommand, conn: &ResolvedConnectionArgs) -> Result<()> {
-    let mut client = FactorioClient::connect(&conn.host, conn.port, &conn.password).await?;
+    let mut client = FactorioClient::connect(&conn.host, conn.port, &conn.password, "default").await?;
 
     let tile = parse_tile(&cmd.at)?;
     let dir = parse_direction(&cmd.direction)?;

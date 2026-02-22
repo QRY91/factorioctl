@@ -28,7 +28,7 @@ rcon.print(helpers.table_to_json(result))
     }
 
     /// Find entities in an area
-    pub fn find_entities(area: Area, entity_type: Option<&str>, name: Option<&str>) -> String {
+    pub fn find_entities(area: Area, entity_type: Option<&str>, name: Option<&str>, agent_id: &str) -> String {
         let mut filters = vec![format!(
             "area={{{{{},{}}},{{{},{}}}}}",
             area.left_top.x, area.left_top.y, area.right_bottom.x, area.right_bottom.y
@@ -43,8 +43,9 @@ rcon.print(helpers.table_to_json(result))
 
         format!(
             r#"
+{}
 local result = {{}}
-local entities = game.surfaces[1].find_entities_filtered{{{}}}
+local entities = surface.find_entities_filtered{{{}}}
 for _, e in pairs(entities) do
     local bb = e.bounding_box
     table.insert(result, {{
@@ -63,6 +64,7 @@ for _, e in pairs(entities) do
 end
 rcon.print(helpers.table_to_json(result))
 "#,
+            Self::surface_preamble(agent_id),
             filters.join(", ")
         )
         .trim()
@@ -70,12 +72,13 @@ rcon.print(helpers.table_to_json(result))
     }
 
     /// Get a specific entity by unit number
-    pub fn get_entity(unit_number: u32) -> String {
+    pub fn get_entity(unit_number: u32, agent_id: &str) -> String {
         format!(
             r#"
+{}
 -- Find entity by unit_number via search
 local e = nil
-for _, entity in pairs(game.surfaces[1].find_entities_filtered{{area={{{{-500,-500}},{{500,500}}}}}}) do
+for _, entity in pairs(surface.find_entities_filtered{{area={{{{-500,-500}},{{500,500}}}}}}) do
     if entity.unit_number == {} then
         e = entity
         break
@@ -95,6 +98,7 @@ else
     rcon.print("null")
 end
 "#,
+            Self::surface_preamble(agent_id),
             unit_number
         )
         .trim()
@@ -102,12 +106,13 @@ end
     }
 
     /// Get an entity's inventories
-    pub fn get_entity_inventory(unit_number: u32) -> String {
+    pub fn get_entity_inventory(unit_number: u32, agent_id: &str) -> String {
         format!(
             r#"
+{}
 -- Find entity by unit_number via search
 local e = nil
-for _, entity in pairs(game.surfaces[1].find_entities_filtered{{area={{{{-500,-500}},{{500,500}}}}}}) do
+for _, entity in pairs(surface.find_entities_filtered{{area={{{{-500,-500}},{{500,500}}}}}}) do
     if entity.unit_number == {} then
         e = entity
         break
@@ -151,6 +156,7 @@ end
 
 rcon.print(helpers.table_to_json(result))
 "#,
+            Self::surface_preamble(agent_id),
             unit_number
         )
         .trim()
@@ -158,15 +164,16 @@ rcon.print(helpers.table_to_json(result))
     }
 
     /// Find resources in an area and aggregate by type
-    pub fn find_resources(area: Area, resource_type: Option<&str>) -> String {
+    pub fn find_resources(area: Area, resource_type: Option<&str>, agent_id: &str) -> String {
         let name_filter = resource_type
             .map(|t| format!(", name=\"{}\"", t))
             .unwrap_or_default();
 
         format!(
             r#"
+{}
 local patches = {{}}
-local resources = game.surfaces[1].find_entities_filtered{{
+local resources = surface.find_entities_filtered{{
     type="resource",
     area={{{{{},{}}},{{{},{}}}}}{}
 }}
@@ -214,6 +221,7 @@ for _, patch in pairs(by_name) do
 end
 rcon.print(helpers.table_to_json(result))
 "#,
+            Self::surface_preamble(agent_id),
             area.left_top.x, area.left_top.y, area.right_bottom.x, area.right_bottom.y, name_filter
         )
         .trim()
@@ -221,12 +229,13 @@ rcon.print(helpers.table_to_json(result))
     }
 
     /// Find nearest resource from a position
-    pub fn find_nearest_resource(resource_name: &str, from: Position) -> String {
+    pub fn find_nearest_resource(resource_name: &str, from: Position, agent_id: &str) -> String {
         format!(
             r#"
+{}
 local nearest = nil
 local nearest_dist = math.huge
-local resources = game.surfaces[1].find_entities_filtered{{
+local resources = surface.find_entities_filtered{{
     type="resource",
     name="{}",
     position={{ {}, {} }},
@@ -245,7 +254,7 @@ end
 
 if nearest then
     -- Now find the full patch around this resource
-    local patch_resources = game.surfaces[1].find_entities_filtered{{
+    local patch_resources = surface.find_entities_filtered{{
         type="resource",
         name="{}",
         position=nearest.position,
@@ -281,20 +290,21 @@ else
     rcon.print("null")
 end
 "#,
-            resource_name, from.x, from.y, from.x, from.y, resource_name
+            Self::surface_preamble(agent_id), resource_name, from.x, from.y, from.x, from.y, resource_name
         )
         .trim()
         .to_string()
     }
 
     /// Get tiles in an area
-    pub fn get_tiles(area: Area) -> String {
+    pub fn get_tiles(area: Area, agent_id: &str) -> String {
         format!(
             r#"
+{}
 local result = {{}}
 for x = {}, {} do
     for y = {}, {} do
-        local tile = game.surfaces[1].get_tile(x, y)
+        local tile = surface.get_tile(x, y)
         table.insert(result, {{
             name = tile.name,
             position = {{ x = x, y = y }},
@@ -304,6 +314,7 @@ for x = {}, {} do
 end
 rcon.print(helpers.table_to_json(result))
 "#,
+            Self::surface_preamble(agent_id),
             area.left_top.x as i32,
             area.right_bottom.x as i32,
             area.left_top.y as i32,
@@ -314,80 +325,187 @@ rcon.print(helpers.table_to_json(result))
     }
 
     /// Get a specific tile
-    pub fn get_tile(position: Position) -> String {
+    pub fn get_tile(position: Position, agent_id: &str) -> String {
         format!(
             r#"
-local tile = game.surfaces[1].get_tile({}, {})
+{}
+local tile = surface.get_tile({}, {})
 rcon.print(helpers.table_to_json({{
     name = tile.name,
     position = {{ x = {}, y = {} }},
     collides_with_player = tile.collides_with("player")
 }}))
 "#,
-            position.x as i32, position.y as i32, position.x as i32, position.y as i32
+            Self::surface_preamble(agent_id), position.x as i32, position.y as i32, position.x as i32, position.y as i32
         )
         .trim()
         .to_string()
     }
 
-    /// Initialize character entity
-    pub fn init_character() -> String {
+    /// Register the multi-agent character resolution helper in Factorio's global state.
+    /// Idempotent — safe to call on every connection.
+    pub fn register_character_helpers() -> String {
         r#"
 if not global then global = {} end
+if not global.factorioctl_characters then global.factorioctl_characters = {} end
+
+-- Backward compat: migrate singleton character to "default" slot
 if global.factorioctl_character and global.factorioctl_character.valid then
-    local c = global.factorioctl_character
-    rcon.print(helpers.table_to_json({
-        unit_number = c.unit_number,
-        name = c.name,
-        type = c.type,
-        position = { x = c.position.x, y = c.position.y },
-        direction = c.direction,
-        health = c.health,
-        force = c.force.name
-    }))
-else
-    -- Create new character at spawn
-    local c = game.surfaces[1].create_entity{
-        name = "character",
-        position = {0, 0},
-        force = game.forces.player
-    }
-    if c then
-        global.factorioctl_character = c
-        rcon.print(helpers.table_to_json({
-            unit_number = c.unit_number,
-            name = c.name,
-            type = c.type,
-            position = { x = c.position.x, y = c.position.y },
-            direction = c.direction,
-            health = c.health,
-            force = c.force.name
-        }))
-    else
-        rcon.print('{"error": "Failed to create character"}')
+    if not global.factorioctl_characters["default"] then
+        global.factorioctl_characters["default"] = global.factorioctl_character
     end
 end
+
+-- Helper: resolve character for a given agent_id
+-- Stored in Lua _G (NOT in global) to avoid serialization/desync in multiplayer
+factorioctl_get_character = function(agent_id)
+    agent_id = agent_id or "default"
+
+    -- For "default" agent, check connected players first (backward compat)
+    if agent_id == "default" then
+        for _, p in pairs(game.connected_players) do
+            if p.character and p.character.valid then
+                return p.character
+            end
+        end
+    end
+
+    -- Check stored character
+    local c = global.factorioctl_characters[agent_id]
+    if c and c.valid then
+        return c
+    end
+
+    -- Auto-create character for this agent
+    local offset = 0
+    for _ in pairs(global.factorioctl_characters) do offset = offset + 1 end
+    local spawn_x = offset * 5
+
+    local new_char = game.surfaces[1].create_entity{
+        name = "character",
+        position = {spawn_x, 0},
+        force = game.forces.player
+    }
+    if new_char then
+        global.factorioctl_characters[agent_id] = new_char
+        return new_char
+    end
+    return nil
+end
+
+rcon.print("ok")
 "#
         .trim()
         .to_string()
     }
 
-    /// Teleport character to position
-    pub fn teleport_character(position: Position) -> String {
+    /// List all active agent characters
+    pub fn list_agents() -> String {
+        r#"
+if not global or not global.factorioctl_characters then
+    rcon.print("[]")
+    return
+end
+local result = {}
+for agent_id, c in pairs(global.factorioctl_characters) do
+    if c and c.valid then
+        table.insert(result, {
+            agent_id = agent_id,
+            unit_number = c.unit_number,
+            position = { x = c.position.x, y = c.position.y },
+            health = c.health
+        })
+    end
+end
+rcon.print(helpers.table_to_json(result))
+"#
+        .trim()
+        .to_string()
+    }
+
+    /// Generate Lua preamble that resolves `c` and `surface` to the character and its surface for a given agent_id.
+    fn character_preamble(agent_id: &str) -> String {
+        format!(
+            r#"local c = factorioctl_get_character("{agent_id}")
+if not (c and c.valid) then rcon.print('{{"error": "No character for agent {agent_id}"}}') return end
+local surface = c.surface"#,
+            agent_id = agent_id
+        )
+    }
+
+    /// Generate Lua preamble that resolves `surface` from the character for query-only tools.
+    /// Falls back to game.surfaces[1] (Nauvis) if no character exists.
+    pub fn surface_preamble(agent_id: &str) -> String {
+        format!(
+            r#"local surface
+do
+  local c = factorioctl_get_character("{agent_id}")
+  if c and c.valid then surface = c.surface else surface = game.surfaces[1] end
+end"#,
+            agent_id = agent_id
+        )
+    }
+
+    /// Initialize character entity for a specific agent
+    pub fn init_character(agent_id: &str) -> String {
         format!(
             r#"
-local c = nil
-for _, p in pairs(game.connected_players) do
-    if p.character and p.character.valid then c = p.character break end
-end
-if not c then if not global then global = {{}} end c = global.factorioctl_character end
+if not global then global = {{}} end
+if not global.factorioctl_characters then global.factorioctl_characters = {{}} end
+
+local agent_id = "{agent_id}"
+local c = global.factorioctl_characters[agent_id]
 if c and c.valid then
-    c.teleport({{ {}, {} }})
-    rcon.print("ok")
+    rcon.print(helpers.table_to_json({{
+        unit_number = c.unit_number,
+        name = c.name,
+        type = c.type,
+        position = {{ x = c.position.x, y = c.position.y }},
+        direction = c.direction,
+        health = c.health,
+        force = c.force.name,
+        agent_id = agent_id
+    }}))
 else
-    rcon.print('{{"error": "No character"}}')
+    local offset = 0
+    for _ in pairs(global.factorioctl_characters) do offset = offset + 1 end
+    local c = game.surfaces[1].create_entity{{
+        name = "character",
+        position = {{offset * 5, 0}},
+        force = game.forces.player
+    }}
+    if c then
+        global.factorioctl_characters[agent_id] = c
+        rcon.print(helpers.table_to_json({{
+            unit_number = c.unit_number,
+            name = c.name,
+            type = c.type,
+            position = {{ x = c.position.x, y = c.position.y }},
+            direction = c.direction,
+            health = c.health,
+            force = c.force.name,
+            agent_id = agent_id
+        }}))
+    else
+        rcon.print('{{"error": "Failed to create character"}}')
+    end
 end
 "#,
+            agent_id = agent_id
+        )
+        .trim()
+        .to_string()
+    }
+
+    /// Teleport character to position
+    pub fn teleport_character(position: Position, agent_id: &str) -> String {
+        format!(
+            r#"
+{}
+c.teleport({{ {}, {} }})
+rcon.print("ok")
+"#,
+            Self::character_preamble(agent_id),
             position.x, position.y
         )
         .trim()
@@ -395,30 +513,22 @@ end
     }
 
     /// Start walking character to position
-    pub fn walk_character(position: Position) -> String {
+    pub fn walk_character(position: Position, agent_id: &str) -> String {
         format!(
             r#"
-local c = nil
-for _, p in pairs(game.connected_players) do
-    if p.character and p.character.valid then c = p.character break end
-end
-if not c then if not global then global = {{}} end c = global.factorioctl_character end
-if c and c.valid then
-    -- Calculate direction to target
-    local dx = {} - c.position.x
-    local dy = {} - c.position.y
-    local dir = 0
-    if math.abs(dx) > math.abs(dy) then
-        dir = dx > 0 and defines.direction.east or defines.direction.west
-    else
-        dir = dy > 0 and defines.direction.south or defines.direction.north
-    end
-    c.walking_state = {{ walking = true, direction = dir }}
-    rcon.print("ok")
+{}
+local dx = {} - c.position.x
+local dy = {} - c.position.y
+local dir = 0
+if math.abs(dx) > math.abs(dy) then
+    dir = dx > 0 and defines.direction.east or defines.direction.west
 else
-    rcon.print('{{"error": "No character"}}')
+    dir = dy > 0 and defines.direction.south or defines.direction.north
 end
+c.walking_state = {{ walking = true, direction = dir }}
+rcon.print("ok")
 "#,
+            Self::character_preamble(agent_id),
             position.x, position.y
         )
         .trim()
@@ -426,79 +536,62 @@ end
     }
 
     /// Get character status
-    pub fn character_status() -> String {
-        r#"
-local c = nil
-for _, p in pairs(game.connected_players) do
-    if p.character and p.character.valid then c = p.character break end
-end
-if not c then if not global then global = {} end c = global.factorioctl_character end
-if c and c.valid then
-    rcon.print(helpers.table_to_json({
-        valid = true,
-        unit_number = c.unit_number,
-        position = { x = c.position.x, y = c.position.y },
-        health = c.health,
-        crafting_queue_size = c.crafting_queue_size,
-        walking = c.walking_state.walking,
-        mining = c.mining_state.mining
-    }))
-else
-    rcon.print('{"valid": false}')
-end
-"#
+    pub fn character_status(agent_id: &str) -> String {
+        format!(
+            r#"
+{}
+rcon.print(helpers.table_to_json({{
+    valid = true,
+    unit_number = c.unit_number,
+    position = {{ x = c.position.x, y = c.position.y }},
+    health = c.health,
+    crafting_queue_size = c.crafting_queue_size,
+    walking = c.walking_state.walking,
+    mining = c.mining_state.mining,
+    surface = c.surface.name
+}}))
+"#,
+            Self::character_preamble(agent_id)
+        )
         .trim()
         .to_string()
     }
 
     /// Get character inventory
-    pub fn character_inventory() -> String {
-        r#"
-local c = nil
-for _, p in pairs(game.connected_players) do
-    if p.character and p.character.valid then c = p.character break end
+    pub fn character_inventory(agent_id: &str) -> String {
+        format!(
+            r#"
+{}
+local inv = c.get_main_inventory()
+local items = {{}}
+local free_slots = 0
+if inv then
+    for _, item in pairs(inv.get_contents()) do
+        table.insert(items, {{ name = item.name, count = item.count }})
+    end
+    free_slots = inv.count_empty_stacks() or 0
 end
-if not c then if not global then global = {} end c = global.factorioctl_character end
-if c and c.valid then
-    local inv = c.get_main_inventory()
-    local items = {}
-    local free_slots = 0
-    if inv then
-        for _, item in pairs(inv.get_contents()) do
-            table.insert(items, { name = item.name, count = item.count })
-        end
-        free_slots = inv.count_empty_stacks() or 0
-    end
-    if #items == 0 then
-        rcon.print('{"items": [], "free_slots": ' .. tostring(free_slots) .. '}')
-    else
-        rcon.print(helpers.table_to_json({ items = items, free_slots = free_slots }))
-    end
+if #items == 0 then
+    rcon.print('{{"items": [], "free_slots": ' .. tostring(free_slots) .. '}}')
 else
-    rcon.print('{"items": [], "free_slots": 0}')
+    rcon.print(helpers.table_to_json({{ items = items, free_slots = free_slots }}))
 end
-"#
+"#,
+            Self::character_preamble(agent_id)
+        )
         .trim()
         .to_string()
     }
 
     /// Start mining at a position (uses mining_state for animations)
-    pub fn start_mining(position: Position) -> String {
+    pub fn start_mining(position: Position, agent_id: &str) -> String {
         format!(
             r#"
-local c = nil
-for _, p in pairs(game.connected_players) do
-    if p.character and p.character.valid then c = p.character break end
-end
-if not c then if not global then global = {{}} end c = global.factorioctl_character end
-if not (c and c.valid) then
-    rcon.print('{{"success": false, "error": "No character"}}')
-    return
-end
+{}
 
 -- Find a minable entity at the position
 local target = nil
-local resources = game.surfaces[1].find_entities_filtered{{
+local resources = surface.find_entities_filtered{{
     position = {{ {}, {} }},
     radius = 1,
     type = "resource"
@@ -506,7 +599,7 @@ local resources = game.surfaces[1].find_entities_filtered{{
 if #resources > 0 then
     target = resources[1]
 else
-    local entities = game.surfaces[1].find_entities_filtered{{
+    local entities = surface.find_entities_filtered{{
         position = {{ {}, {} }},
         radius = 1
     }}
@@ -536,6 +629,7 @@ end
 c.mining_state = {{ mining = true, position = target.position }}
 rcon.print('{{"success": true, "target": "' .. target.name .. '", "position": {{\"x\": ' .. target.position.x .. ', \"y\": ' .. target.position.y .. '}}}}')
 "#,
+            Self::character_preamble(agent_id),
             position.x, position.y, position.x, position.y
         )
         .trim()
@@ -543,56 +637,40 @@ rcon.print('{{"success": true, "target": "' .. target.name .. '", "position": {{
     }
 
     /// Stop mining
-    pub fn stop_mining() -> String {
-        r#"
-local c = nil
-for _, p in pairs(game.connected_players) do
-    if p.character and p.character.valid then c = p.character break end
-end
-if not c then if not global then global = {} end c = global.factorioctl_character end
-if c and c.valid then
-    c.mining_state = { mining = false }
-    rcon.print("ok")
-else
-    rcon.print("error")
-end
-"#
+    pub fn stop_mining(agent_id: &str) -> String {
+        format!(
+            r#"
+{}
+c.mining_state = {{ mining = false }}
+rcon.print("ok")
+"#,
+            Self::character_preamble(agent_id)
+        )
         .trim()
         .to_string()
     }
 
     /// Get mining status
-    pub fn get_mining_status() -> String {
-        r#"
-local c = nil
-for _, p in pairs(game.connected_players) do
-    if p.character and p.character.valid then c = p.character break end
-end
-if not c then if not global then global = {} end c = global.factorioctl_character end
-if c and c.valid then
-    rcon.print(helpers.table_to_json({
-        mining = c.mining_state.mining,
-        position = { x = c.position.x, y = c.position.y }
-    }))
-else
-    rcon.print('{"mining": false}')
-end
-"#
+    pub fn get_mining_status(agent_id: &str) -> String {
+        format!(
+            r#"
+{}
+rcon.print(helpers.table_to_json({{
+    mining = c.mining_state.mining,
+    position = {{ x = c.position.x, y = c.position.y }}
+}}))
+"#,
+            Self::character_preamble(agent_id)
+        )
         .trim()
         .to_string()
     }
 
     /// Mine entity at position (instant - for compatibility)
-    pub fn mine_at(position: Position, count: u32) -> String {
+    pub fn mine_at(position: Position, count: u32, agent_id: &str) -> String {
         format!(
             r#"
-local c = nil
-for _, p in pairs(game.connected_players) do if p.character and p.character.valid then c = p.character break end end
-if not c then if not global then global = {{}} end c = global.factorioctl_character end
-if not (c and c.valid) then
-    rcon.print('{{"success": false, "error": "No character"}}')
-    return
-end
+{}
 
 -- Count inventory before mining
 local inv = c.get_main_inventory()
@@ -608,7 +686,7 @@ local picked_up = 0
 
 for i = 1, {} do
     -- First check for items on ground (item-entity type)
-    local items_on_ground = game.surfaces[1].find_entities_filtered{{
+    local items_on_ground = surface.find_entities_filtered{{
         position = {{ {}, {} }},
         radius = 2,
         type = "item-entity"
@@ -626,7 +704,7 @@ for i = 1, {} do
         end
     else
         -- Try to find resources (iron-ore, coal, etc.)
-        local resources = game.surfaces[1].find_entities_filtered{{
+        local resources = surface.find_entities_filtered{{
             position = {{ {}, {} }},
             radius = 2,
             type = "resource"
@@ -637,7 +715,7 @@ for i = 1, {} do
             target = resources[1]
         else
             -- Fall back to other minable entities (trees, rocks, buildings)
-            local entities = game.surfaces[1].find_entities_filtered{{
+            local entities = surface.find_entities_filtered{{
                 position = {{ {}, {} }},
                 radius = 2
             }}
@@ -677,28 +755,22 @@ rcon.print(helpers.table_to_json({{
     inventory = items
 }}))
 "#,
-            count, position.x, position.y, position.x, position.y, position.x, position.y
+            Self::character_preamble(agent_id), count, position.x, position.y, position.x, position.y, position.x, position.y
         )
         .trim()
         .to_string()
     }
 
     /// Mine nearest entity of type
-    pub fn mine_nearest(entity_type: &str, count: u32) -> String {
+    pub fn mine_nearest(entity_type: &str, count: u32, agent_id: &str) -> String {
         format!(
             r#"
-local c = nil
-for _, p in pairs(game.connected_players) do if p.character and p.character.valid then c = p.character break end end
-if not c then if not global then global = {{}} end c = global.factorioctl_character end
-if not (c and c.valid) then
-    rcon.print('{{"success": false, "error": "No character"}}')
-    return
-end
+{}
 
 local mined = 0
 
 for i = 1, {} do
-    local entities = game.surfaces[1].find_entities_filtered{{
+    local entities = surface.find_entities_filtered{{
         name = "{}",
         position = c.position,
         radius = 100
@@ -744,25 +816,17 @@ rcon.print(helpers.table_to_json({{
     inventory = items
 }}))
 "#,
-            count, entity_type
+            Self::character_preamble(agent_id), count, entity_type
         )
         .trim()
         .to_string()
     }
 
     /// Start crafting a recipe
-    pub fn craft(recipe: &str, count: u32) -> String {
+    pub fn craft(recipe: &str, count: u32, agent_id: &str) -> String {
         format!(
             r#"
-local c = nil
-for _, p in pairs(game.connected_players) do
-    if p.character and p.character.valid then c = p.character break end
-end
-if not c then if not global then global = {{}} end c = global.factorioctl_character end
-if not (c and c.valid) then
-    rcon.print('{{"success": false, "error": "No character"}}')
-    return
-end
+{}
 
 local crafted = c.begin_crafting{{ recipe = "{}", count = {} }}
 
@@ -779,41 +843,30 @@ rcon.print(helpers.table_to_json({{
     queue = queue
 }}))
 "#,
-            recipe, count
+            Self::character_preamble(agent_id), recipe, count
         )
         .trim()
         .to_string()
     }
 
     /// Wait for crafting to complete (poll-based, handled in client)
-    pub fn wait_for_crafting() -> String {
-        r#"
-local c = nil
-for _, p in pairs(game.connected_players) do
-    if p.character and p.character.valid then c = p.character break end
-end
-if not c then if not global then global = {} end c = global.factorioctl_character end
-if c and c.valid then
-    rcon.print(tostring(c.crafting_queue_size))
-else
-    rcon.print("0")
-end
-"#
+    pub fn wait_for_crafting(agent_id: &str) -> String {
+        format!(
+            r#"
+{}
+rcon.print(tostring(c.crafting_queue_size))
+"#,
+            Self::character_preamble(agent_id)
+        )
         .trim()
         .to_string()
     }
 
     /// Place an entity from inventory
-    pub fn place_entity(entity_name: &str, position: Position, direction: Direction) -> String {
+    pub fn place_entity(entity_name: &str, position: Position, direction: Direction, agent_id: &str) -> String {
         format!(
             r#"
-local c = nil
-for _, p in pairs(game.connected_players) do if p.character and p.character.valid then c = p.character break end end
-if not c then if not global then global = {{}} end c = global.factorioctl_character end
-if not (c and c.valid) then
-    rcon.print('{{"error": "No character"}}')
-    return
-end
+{}
 
 local inv = c.get_main_inventory()
 if not inv or inv.get_item_count("{}") < 1 then
@@ -829,7 +882,7 @@ if proto and proto.collision_box then
         {{ {} + cb.left_top.x - 0.1, {} + cb.left_top.y - 0.1 }},
         {{ {} + cb.right_bottom.x + 0.1, {} + cb.right_bottom.y + 0.1 }}
     }}
-    local items_on_ground = game.surfaces[1].find_entities_filtered{{
+    local items_on_ground = surface.find_entities_filtered{{
         area = clear_area,
         type = "item-entity"
     }}
@@ -854,7 +907,7 @@ if proto and proto.collision_box then
 end
 
 -- Check if can place (use manual build check for proper collision detection)
-local can_place = game.surfaces[1].can_place_entity{{
+local can_place = surface.can_place_entity{{
     name = "{}",
     position = {{ {}, {} }},
     direction = {},
@@ -871,7 +924,7 @@ end
 -- using actual collision masks, not just bounding box overlap
 
 -- Create the entity
-local e = game.surfaces[1].create_entity{{
+local e = surface.create_entity{{
     name = "{}",
     position = {{ {}, {} }},
     direction = {},
@@ -893,6 +946,7 @@ else
     rcon.print('{{"error": "Failed to create entity"}}')
 end
 "#,
+            Self::character_preamble(agent_id),
             entity_name,       // inventory check
             entity_name,       // clear items proto lookup
             position.x,        // clear_area left_top x
@@ -919,16 +973,11 @@ end
         position: Position,
         direction: Direction,
         belt_type: &str, // "input" for entry, "output" for exit
+        agent_id: &str,
     ) -> String {
         format!(
             r#"
-local c = nil
-for _, p in pairs(game.connected_players) do if p.character and p.character.valid then c = p.character break end end
-if not c then if not global then global = {{}} end c = global.factorioctl_character end
-if not (c and c.valid) then
-    rcon.print('{{"error": "No character"}}')
-    return
-end
+{}
 
 local inv = c.get_main_inventory()
 if not inv or inv.get_item_count("{}") < 1 then
@@ -937,7 +986,7 @@ if not inv or inv.get_item_count("{}") < 1 then
 end
 
 -- Check if can place
-local can_place = game.surfaces[1].can_place_entity{{
+local can_place = surface.can_place_entity{{
     name = "{}",
     position = {{ {}, {} }},
     direction = {},
@@ -951,7 +1000,7 @@ if not can_place then
 end
 
 -- Create the underground belt with type (input = entry, output = exit)
-local e = game.surfaces[1].create_entity{{
+local e = surface.create_entity{{
     name = "{}",
     position = {{ {}, {} }},
     direction = {},
@@ -974,6 +1023,7 @@ else
     rcon.print('{{"error": "Failed to create underground belt"}}')
 end
 "#,
+            Self::character_preamble(agent_id),
             entity_name,               // inventory check
             entity_name,               // can_place_entity name
             position.x,                // can_place_entity position x
@@ -991,19 +1041,13 @@ end
     }
 
     /// Place a ghost entity (for planning)
-    pub fn place_ghost(entity_name: &str, position: Position, direction: Direction) -> String {
+    pub fn place_ghost(entity_name: &str, position: Position, direction: Direction, agent_id: &str) -> String {
         format!(
             r#"
-local c = nil
-for _, p in pairs(game.connected_players) do if p.character and p.character.valid then c = p.character break end end
-if not c then if not global then global = {{}} end c = global.factorioctl_character end
-if not (c and c.valid) then
-    rcon.print('{{"error": "No character"}}')
-    return
-end
+{}
 
 -- Create ghost entity (doesn't require items in inventory)
-local e = game.surfaces[1].create_entity{{
+local e = surface.create_entity{{
     name = "entity-ghost",
     inner_name = "{}",
     position = {{ {}, {} }},
@@ -1025,6 +1069,7 @@ else
     rcon.print('{{"error": "Failed to create ghost"}}')
 end
 "#,
+            Self::character_preamble(agent_id),
             entity_name,
             position.x,
             position.y,
@@ -1036,10 +1081,11 @@ end
     }
 
     /// Remove entity at position
-    pub fn remove_entity_at(position: Position) -> String {
+    pub fn remove_entity_at(position: Position, agent_id: &str) -> String {
         format!(
             r#"
-local entities = game.surfaces[1].find_entities_filtered{{
+{}
+local entities = surface.find_entities_filtered{{
     position = {{ {}, {} }},
     radius = 0.5
 }}
@@ -1053,19 +1099,20 @@ for _, e in pairs(entities) do
 end
 rcon.print('{{"error": "No entity found"}}')
 "#,
-            position.x, position.y
+            Self::surface_preamble(agent_id), position.x, position.y
         )
         .trim()
         .to_string()
     }
 
     /// Remove entity by unit number
-    pub fn remove_entity(unit_number: u32) -> String {
+    pub fn remove_entity(unit_number: u32, agent_id: &str) -> String {
         format!(
             r#"
+{}
 -- Find entity by unit_number via search
 local e = nil
-for _, entity in pairs(game.surfaces[1].find_entities_filtered{{area={{{{-500,-500}},{{500,500}}}}}}) do
+for _, entity in pairs(surface.find_entities_filtered{{area={{{{-500,-500}},{{500,500}}}}}}) do
     if entity.unit_number == {} then
         e = entity
         break
@@ -1078,19 +1125,20 @@ else
     rcon.print('{{"error": "Entity not found"}}')
 end
 "#,
-            unit_number
+            Self::surface_preamble(agent_id), unit_number
         )
         .trim()
         .to_string()
     }
 
     /// Rotate an entity to a new direction
-    pub fn rotate_entity(unit_number: u32, direction: u8) -> String {
+    pub fn rotate_entity(unit_number: u32, direction: u8, agent_id: &str) -> String {
         format!(
             r#"
+{}
 -- Find entity by unit_number via search
 local e = nil
-for _, entity in pairs(game.surfaces[1].find_entities_filtered{{area={{{{-500,-500}},{{500,500}}}}}}) do
+for _, entity in pairs(surface.find_entities_filtered{{area={{{{-500,-500}},{{500,500}}}}}}) do
     if entity.unit_number == {} then
         e = entity
         break
@@ -1107,14 +1155,14 @@ else
     rcon.print('{{"error": "Entity not found"}}')
 end
 "#,
-            unit_number, direction
+            Self::surface_preamble(agent_id), unit_number, direction
         )
         .trim()
         .to_string()
     }
 
     /// Insert items into an entity
-    pub fn insert_items(unit_number: u32, item: &str, count: u32, inventory_type: &str) -> String {
+    pub fn insert_items(unit_number: u32, item: &str, count: u32, inventory_type: &str, agent_id: &str) -> String {
         let inv_define = match inventory_type {
             "fuel" => "defines.inventory.fuel",
             "input" => "defines.inventory.assembling_machine_input",
@@ -1129,9 +1177,10 @@ end
 
         format!(
             r#"
+{}
 -- Find entity by unit_number via search (get_entity_by_unit_number doesn't work for Lua-created entities)
 local e = nil
-for _, entity in pairs(game.surfaces[1].find_entities_filtered{{area={{{{-500,-500}},{{500,500}}}}}}) do
+for _, entity in pairs(surface.find_entities_filtered{{area={{{{-500,-500}},{{500,500}}}}}}) do
     if entity.unit_number == {} then
         e = entity
         break
@@ -1151,14 +1200,14 @@ end
 local inserted = inv.insert{{ name = "{}", count = {} }}
 rcon.print(helpers.table_to_json({{ inserted = inserted }}))
 "#,
-            unit_number, inv_define, item, count
+            Self::surface_preamble(agent_id), unit_number, inv_define, item, count
         )
         .trim()
         .to_string()
     }
 
     /// Extract items from an entity's inventory into the player's inventory
-    pub fn extract_items(unit_number: u32, item: &str, count: u32, inventory_type: &str) -> String {
+    pub fn extract_items(unit_number: u32, item: &str, count: u32, inventory_type: &str, agent_id: &str) -> String {
         let inv_define = match inventory_type {
             "fuel" => "defines.inventory.fuel",
             "input" => "defines.inventory.assembling_machine_input",
@@ -1173,9 +1222,10 @@ rcon.print(helpers.table_to_json({{ inserted = inserted }}))
 
         format!(
             r#"
+{}
 -- Find entity by unit_number via search
 local e = nil
-for _, entity in pairs(game.surfaces[1].find_entities_filtered{{area={{{{-500,-500}},{{500,500}}}}}}) do
+for _, entity in pairs(surface.find_entities_filtered{{area={{{{-500,-500}},{{500,500}}}}}}) do
     if entity.unit_number == {} then
         e = entity
         break
@@ -1226,19 +1276,20 @@ end
 
 rcon.print(helpers.table_to_json({{ extracted = inserted, available = available }}))
 "#,
-            unit_number, inv_define, item, count, item, item, item
+            Self::surface_preamble(agent_id), unit_number, inv_define, item, count, item, item, item
         )
         .trim()
         .to_string()
     }
 
     /// Set recipe on an assembling machine
-    pub fn set_recipe(unit_number: u32, recipe: &str) -> String {
+    pub fn set_recipe(unit_number: u32, recipe: &str, agent_id: &str) -> String {
         format!(
             r#"
+{}
 -- Find entity by unit_number via search
 local e = nil
-for _, entity in pairs(game.surfaces[1].find_entities_filtered{{area={{{{-500,-500}},{{500,500}}}}}}) do
+for _, entity in pairs(surface.find_entities_filtered{{area={{{{-500,-500}},{{500,500}}}}}}) do
     if entity.unit_number == {} then
         e = entity
         break
@@ -1257,7 +1308,7 @@ end
 local result = e.set_recipe("{}")
 rcon.print(helpers.table_to_json({{ success = result ~= nil }}))
 "#,
-            unit_number, recipe
+            Self::surface_preamble(agent_id), unit_number, recipe
         )
         .trim()
         .to_string()
@@ -1471,10 +1522,10 @@ end
     // --- Native Blueprint Commands ---
 
     /// Create a native Factorio blueprint string from entities in an area
-    pub fn create_native_blueprint(area: Area) -> String {
+    pub fn create_native_blueprint(area: Area, agent_id: &str) -> String {
         format!(
             r#"
-local surface = game.surfaces[1]
+{}
 local player = game.get_player(1)
 if not player then
     rcon.print('{{"error": "No player"}}')
@@ -1514,17 +1565,17 @@ else
     }}))
 end
 "#,
-            area.left_top.x, area.left_top.y, area.right_bottom.x, area.right_bottom.y
+            Self::surface_preamble(agent_id), area.left_top.x, area.left_top.y, area.right_bottom.x, area.right_bottom.y
         )
         .trim()
         .to_string()
     }
 
     /// Save a blueprint to storage with a name
-    pub fn save_blueprint(name: &str, area: Area) -> String {
+    pub fn save_blueprint(name: &str, area: Area, agent_id: &str) -> String {
         format!(
             r#"
-local surface = game.surfaces[1]
+{}
 local player = game.get_player(1)
 if not player then
     rcon.print('{{"success": false, "error": "No player"}}')
@@ -1564,7 +1615,7 @@ else
     rcon.print('{{"success": true, "entity_count": ' .. count .. '}}')
 end
 "#,
-            area.left_top.x, area.left_top.y, area.right_bottom.x, area.right_bottom.y, name
+            Self::surface_preamble(agent_id), area.left_top.x, area.left_top.y, area.right_bottom.x, area.right_bottom.y, name
         )
         .trim()
         .to_string()
@@ -1609,7 +1660,7 @@ end
     }
 
     /// Place a saved blueprint at a position
-    pub fn place_blueprint(name: &str, position: Position, direction: u8) -> String {
+    pub fn place_blueprint(name: &str, position: Position, direction: u8, agent_id: &str) -> String {
         format!(
             r#"
 storage.blueprints = storage.blueprints or {{}}
@@ -1636,8 +1687,9 @@ local saved_item = slot.valid_for_read and slot.name or nil
 slot.set_stack{{name = "blueprint"}}
 slot.import_stack(data.string)
 
+{}
 local ghosts = slot.build_blueprint{{
-    surface = game.surfaces[1],
+    surface = surface,
     force = "player",
     position = {{ x = {}, y = {} }},
     direction = {},
@@ -1652,14 +1704,14 @@ rcon.print(helpers.table_to_json({{
     ghosts_created = #ghosts
 }}))
 "#,
-            name, position.x, position.y, direction
+            name, Self::surface_preamble(agent_id), position.x, position.y, direction
         )
         .trim()
         .to_string()
     }
 
     /// Import and place a blueprint from a string
-    pub fn import_blueprint(bp_string: &str, position: Position, direction: u8) -> String {
+    pub fn import_blueprint(bp_string: &str, position: Position, direction: u8, agent_id: &str) -> String {
         format!(
             r#"
 local player = game.get_player(1)
@@ -1686,8 +1738,9 @@ if not ok then
     return
 end
 
+{}
 local ghosts = slot.build_blueprint{{
-    surface = game.surfaces[1],
+    surface = surface,
     force = "player",
     position = {{ x = {}, y = {} }},
     direction = {},
@@ -1702,7 +1755,7 @@ rcon.print(helpers.table_to_json({{
     ghosts_created = #ghosts
 }}))
 "#,
-            bp_string, position.x, position.y, direction
+            bp_string, Self::surface_preamble(agent_id), position.x, position.y, direction
         )
         .trim()
         .to_string()
@@ -1772,10 +1825,10 @@ rcon.print(helpers.table_to_json(msgs))
     // --- Research Commands ---
 
     /// Get overall research status
-    pub fn get_research_status() -> String {
-        r#"
+    pub fn get_research_status(agent_id: &str) -> String {
+        let preamble = Self::surface_preamble(agent_id);
+        let lua = r#"
 local force = game.forces.player
-local surface = game.surfaces[1]
 local result = {
     researched_count = 0,
     total_count = 0,
@@ -1865,16 +1918,15 @@ elseif result.current_research and #result.science_packs_in_labs == 0 then
 end
 
 rcon.print(helpers.table_to_json(result))
-"#
-        .trim()
-        .to_string()
+"#;
+        format!("{}\n{}", preamble, lua.trim())
     }
 
     /// Get available research (technologies that can be researched now)
-    pub fn get_available_research() -> String {
-        r#"
+    pub fn get_available_research(agent_id: &str) -> String {
+        let preamble = Self::surface_preamble(agent_id);
+        let lua = r#"
 local force = game.forces.player
-local surface = game.surfaces[1]
 local result = {
     technologies = {},
     lab_status = {
@@ -1910,11 +1962,7 @@ for name, count in pairs(science_totals) do
 end
 
 -- Get player inventory science packs too
-local c = nil
-for _, p in pairs(game.connected_players) do
-    if p.character and p.character.valid then c = p.character break end
-end
-if not c then if global then c = global.factorioctl_character end end
+local c = factorioctl_get_character(FACTORIOCTL_AGENT_ID)
 if c and c.valid then
     local inv = c.get_main_inventory()
     if inv then
@@ -2023,16 +2071,16 @@ end
 
 rcon.print(helpers.table_to_json(result))
 "#
-        .trim()
-        .to_string()
+        .replace("FACTORIOCTL_AGENT_ID", &format!("\"{}\"", agent_id));
+        format!("{}\n{}", preamble, lua.trim())
     }
 
     /// Start researching a technology (queues it properly)
-    pub fn start_research(tech_name: &str) -> String {
-        format!(
+    pub fn start_research(tech_name: &str, agent_id: &str) -> String {
+        let preamble = Self::surface_preamble(agent_id);
+        let lua = format!(
             r#"
 local force = game.forces.player
-local surface = game.surfaces[1]
 local tech = force.technologies["{}"]
 
 if not tech then
@@ -2130,18 +2178,17 @@ else
 end
 "#,
             tech_name
-        )
-        .trim()
-        .to_string()
+        );
+        format!("{}\n{}", preamble, lua.trim())
     }
 
     // --- Power Network Commands ---
 
     /// Get power status at a location (enhanced version with generator/consumer details)
-    pub fn get_power_status(x: i32, y: i32, radius: u32) -> String {
+    pub fn get_power_status(x: i32, y: i32, radius: u32, agent_id: &str) -> String {
         format!(
             r#"
-local surface = game.surfaces[1]
+{}
 local r = {}
 local area = {{ {{ {} - r, {} - r }}, {{ {} + r, {} + r }} }}
 
@@ -2326,17 +2373,17 @@ end
 
 rcon.print(helpers.table_to_json(result))
 "#,
-            radius, x, y, x, y
+            Self::surface_preamble(agent_id), radius, x, y, x, y
         )
         .trim()
         .to_string()
     }
 
     /// Get all power networks in an area
-    pub fn get_power_networks(x: i32, y: i32, radius: u32) -> String {
+    pub fn get_power_networks(x: i32, y: i32, radius: u32, agent_id: &str) -> String {
         format!(
             r#"
-local surface = game.surfaces[1]
+{}
 local r = {}
 local area = {{ {{ {} - r, {} - r }}, {{ {} + r, {} + r }} }}
 local poles = surface.find_entities_filtered{{
@@ -2373,17 +2420,17 @@ end
 
 rcon.print(helpers.table_to_json(result))
 "#,
-            radius, x, y, x, y
+            Self::surface_preamble(agent_id), radius, x, y, x, y
         )
         .trim()
         .to_string()
     }
 
     /// Find power issues - entities without power or with low power
-    pub fn find_power_issues(x: i32, y: i32, radius: u32) -> String {
+    pub fn find_power_issues(x: i32, y: i32, radius: u32, agent_id: &str) -> String {
         format!(
             r#"
-local surface = game.surfaces[1]
+{}
 local r = {}
 local area = {{ {{ {} - r, {} - r }}, {{ {} + r, {} + r }} }}
 
@@ -2495,17 +2542,17 @@ end
 
 rcon.print(helpers.table_to_json(result))
 "#,
-            radius, x, y, x, y
+            Self::surface_preamble(agent_id), radius, x, y, x, y
         )
         .trim()
         .to_string()
     }
 
     /// Get power coverage data for map visualization
-    pub fn get_power_coverage(x: i32, y: i32, radius: u32) -> String {
+    pub fn get_power_coverage(x: i32, y: i32, radius: u32, agent_id: &str) -> String {
         format!(
             r#"
-local surface = game.surfaces[1]
+{}
 local r = {}
 local area = {{ {{ {} - r, {} - r }}, {{ {} + r, {} + r }} }}
 
@@ -2571,7 +2618,7 @@ end
 
 rcon.print(helpers.table_to_json(result))
 "#,
-            radius, x, y, x, y, x, x, y, y
+            Self::surface_preamble(agent_id), radius, x, y, x, y, x, x, y, y
         )
         .trim()
         .to_string()
@@ -2580,10 +2627,10 @@ rcon.print(helpers.table_to_json(result))
     // --- Alerts/Notifications Commands ---
 
     /// Get alerts for urgent conditions in an area
-    pub fn get_alerts(x: i32, y: i32, radius: u32) -> String {
+    pub fn get_alerts(x: i32, y: i32, radius: u32, agent_id: &str) -> String {
         format!(
             r#"
-local surface = game.surfaces[1]
+{}
 local r = {}
 local area = {{ {{ {} - r, {} - r }}, {{ {} + r, {} + r }} }}
 local alerts = {{}}
@@ -2683,17 +2730,18 @@ end
 
 rcon.print(helpers.table_to_json(alerts))
 "#,
-            radius, x, y, x, y
+            Self::surface_preamble(agent_id), radius, x, y, x, y
         )
         .trim()
         .to_string()
     }
 
     /// Get items on transport belts with lane separation
-    pub fn get_belt_lane_contents(area: Area) -> String {
+    pub fn get_belt_lane_contents(area: Area, agent_id: &str) -> String {
         format!(
             r#"
-local belts = game.surfaces[1].find_entities_filtered{{
+{}
+local belts = surface.find_entities_filtered{{
     area={{{{{},{}}},{{{},{}}}}},
     type="transport-belt"
 }}
@@ -2734,7 +2782,7 @@ for _, belt in pairs(belts) do
 end
 rcon.print(helpers.table_to_json(result))
 "#,
-            area.left_top.x, area.left_top.y, area.right_bottom.x, area.right_bottom.y
+            Self::surface_preamble(agent_id), area.left_top.x, area.left_top.y, area.right_bottom.x, area.right_bottom.y
         )
         .trim()
         .to_string()
@@ -2743,25 +2791,20 @@ rcon.print(helpers.table_to_json(result))
     /// Clear trees and rocks in an area by mining them (player gets the items)
     /// Returns the count of cleared entities and items gained
     /// Requires player to be within proximity of the area
-    pub fn clear_area(area: Area, clear_trees: bool, clear_rocks: bool, dry_run: bool) -> String {
+    pub fn clear_area(area: Area, clear_trees: bool, clear_rocks: bool, dry_run: bool, agent_id: &str) -> String {
         let trees_filter = if clear_trees { "true" } else { "false" };
         let rocks_filter = if clear_rocks { "true" } else { "false" };
         let dry_run_str = if dry_run { "true" } else { "false" };
 
         format!(
             r#"
-local surface = game.surfaces[1]
+local c = factorioctl_get_character("{}")
+local surface = (c and c.valid) and c.surface or game.surfaces[1]
 local area = {{{{{},{}}},{{{},{}}}}}
 local clear_trees = {}
 local clear_rocks = {}
 local dry_run = {}
 local max_distance = 30
-
-local c = nil
-for _, p in pairs(game.connected_players) do
-    if p.character and p.character.valid then c = p.character break end
-end
-if not c then if not global then global = {{}} end c = global.factorioctl_character end
 
 local result = {{
     trees_found = 0,
@@ -2844,6 +2887,7 @@ end
 
 rcon.print(helpers.table_to_json(result))
 "#,
+            agent_id,
             area.left_top.x, area.left_top.y, area.right_bottom.x, area.right_bottom.y,
             trees_filter, rocks_filter, dry_run_str
         )

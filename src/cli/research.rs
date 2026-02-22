@@ -32,11 +32,11 @@ pub enum ResearchSubcommand {
 }
 
 pub async fn execute(cmd: ResearchCommand, conn: &ResolvedConnectionArgs) -> Result<()> {
-    let mut client = FactorioClient::connect(&conn.host, conn.port, &conn.password).await?;
+    let mut client = FactorioClient::connect(&conn.host, conn.port, &conn.password, "default").await?;
 
     match cmd.command {
         ResearchSubcommand::Status => {
-            let lua = LuaCommand::get_research_status();
+            let lua = LuaCommand::get_research_status(&client.agent_id);
             let response = client.execute_lua(&lua).await?;
 
             #[derive(serde::Deserialize)]
@@ -199,7 +199,7 @@ end
         }
 
         ResearchSubcommand::Start { tech } => {
-            let lua = LuaCommand::start_research(&tech);
+            let lua = LuaCommand::start_research(&tech, &client.agent_id);
             let response = client.execute_lua(&lua).await?;
 
             #[derive(serde::Deserialize)]

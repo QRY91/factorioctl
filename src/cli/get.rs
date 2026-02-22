@@ -113,7 +113,7 @@ pub enum GetSubcommand {
 }
 
 pub async fn execute(cmd: GetCommand, conn: &ResolvedConnectionArgs) -> Result<()> {
-    let mut client = FactorioClient::connect(&conn.host, conn.port, &conn.password).await?;
+    let mut client = FactorioClient::connect(&conn.host, conn.port, &conn.password, "default").await?;
 
     match cmd.command {
         GetSubcommand::Tick => {

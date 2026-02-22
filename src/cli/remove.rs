@@ -19,7 +19,7 @@ pub struct RemoveCommand {
 }
 
 pub async fn execute(cmd: RemoveCommand, conn: &ResolvedConnectionArgs) -> Result<()> {
-    let mut client = FactorioClient::connect(&conn.host, conn.port, &conn.password).await?;
+    let mut client = FactorioClient::connect(&conn.host, conn.port, &conn.password, "default").await?;
 
     if let Some(pos_str) = cmd.at {
         let pos = parse_position(&pos_str)?;

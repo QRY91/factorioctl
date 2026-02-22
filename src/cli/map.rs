@@ -13,7 +13,7 @@ pub type PowerCoverage = HashMap<(i32, i32), u8>;
 
 /// Execute the map command
 pub async fn execute(cmd: MapCommand, conn: &ResolvedConnectionArgs) -> Result<()> {
-    let mut client = FactorioClient::connect(&conn.host, conn.port, &conn.password).await?;
+    let mut client = FactorioClient::connect(&conn.host, conn.port, &conn.password, "default").await?;
     cmd.run(&mut client).await
 }
 
@@ -94,6 +94,7 @@ impl MapCommand {
                 center.x as i32,
                 center.y as i32,
                 self.radius,
+                &client.agent_id,
             );
             match client.execute_lua(&lua).await {
                 Ok(result) => {

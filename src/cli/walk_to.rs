@@ -45,7 +45,7 @@ pub async fn execute(cmd: WalkToCommand, conn: &ResolvedConnectionArgs) -> Resul
     // For walking, target the center of the tile (same as 1x1 entity)
     let target = tile.to_world_1x1();
 
-    let mut client = FactorioClient::connect(&conn.host, conn.port, &conn.password).await?;
+    let mut client = FactorioClient::connect(&conn.host, conn.port, &conn.password, "default").await?;
 
     let start = client.get_character_position().await?;
 
