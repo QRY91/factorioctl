@@ -348,6 +348,7 @@ rcon.print(helpers.table_to_json({{
         r#"
 if not global then global = {} end
 if not global.factorioctl_characters then global.factorioctl_characters = {} end
+if not global.factorioctl_surfaces then global.factorioctl_surfaces = {} end
 
 -- Backward compat: migrate singleton character to "default" slot
 if global.factorioctl_character and global.factorioctl_character.valid then
@@ -376,12 +377,16 @@ factorioctl_get_character = function(agent_id)
         return c
     end
 
-    -- Auto-create character for this agent
+    -- Auto-create requires a stored surface (set by pre_place_character)
+    local surface_name = global.factorioctl_surfaces[agent_id]
+    if not surface_name then return nil end
+    local surface = game.surfaces[surface_name]
+    if not surface then return nil end
     local offset = 0
     for _ in pairs(global.factorioctl_characters) do offset = offset + 1 end
     local spawn_x = offset * 5
 
-    local new_char = game.surfaces[1].create_entity{
+    local new_char = surface.create_entity{
         name = "character",
         position = {spawn_x, 0},
         force = game.forces.player
@@ -424,9 +429,10 @@ rcon.print(helpers.table_to_json(result))
     }
 
     /// Generate Lua preamble that resolves `c` and `surface` to the character and its surface for a given agent_id.
+    /// Inlines the character lookup so it works on all multiplayer peers (no dependency on _G functions).
     fn character_preamble(agent_id: &str) -> String {
         format!(
-            r#"local c = factorioctl_get_character("{agent_id}")
+            r#"local c = (global.factorioctl_characters or {{}})["{agent_id}"]
 if not (c and c.valid) then rcon.print('{{"error": "No character for agent {agent_id}"}}') return end
 local surface = c.surface"#,
             agent_id = agent_id
@@ -439,7 +445,7 @@ local surface = c.surface"#,
         format!(
             r#"local surface
 do
-  local c = factorioctl_get_character("{agent_id}")
+  local c = (global.factorioctl_characters or {{}})["{agent_id}"]
   if c and c.valid then surface = c.surface else surface = game.surfaces[1] end
 end"#,
             agent_id = agent_id
@@ -1962,7 +1968,7 @@ for name, count in pairs(science_totals) do
 end
 
 -- Get player inventory science packs too
-local c = factorioctl_get_character(FACTORIOCTL_AGENT_ID)
+local c = (global.factorioctl_characters or {})[FACTORIOCTL_AGENT_ID]
 if c and c.valid then
     local inv = c.get_main_inventory()
     if inv then
@@ -2798,7 +2804,7 @@ rcon.print(helpers.table_to_json(result))
 
         format!(
             r#"
-local c = factorioctl_get_character("{}")
+local c = (global.factorioctl_characters or {{}})["{}"]
 local surface = (c and c.valid) and c.surface or game.surfaces[1]
 local area = {{{{{},{}}},{{{},{}}}}}
 local clear_trees = {}

@@ -2,8 +2,7 @@
 //!
 //! Exposes Factorio control as MCP tools for LLM agents.
 
-use std::sync::Arc;
-use tokio::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use rmcp::{
     ServerHandler, ServiceExt,
@@ -540,22 +539,43 @@ fn default_clear_rocks() -> bool { true }
 
 // === The MCP Server ===
 
+/// RAII guard that returns a FactorioClient to the cache on Drop.
+/// This enables connection reuse across tool calls without changing
+/// any of the 100+ tool function call sites.
+struct ClientGuard {
+    cache: Arc<Mutex<Option<FactorioClient>>>,
+    client: Option<FactorioClient>,
+}
+
+impl std::ops::Deref for ClientGuard {
+    type Target = FactorioClient;
+    fn deref(&self) -> &FactorioClient {
+        self.client.as_ref().unwrap()
+    }
+}
+
+impl std::ops::DerefMut for ClientGuard {
+    fn deref_mut(&mut self) -> &mut FactorioClient {
+        self.client.as_mut().unwrap()
+    }
+}
+
+impl Drop for ClientGuard {
+    fn drop(&mut self) {
+        if let Some(client) = self.client.take() {
+            if let Ok(mut guard) = self.cache.lock() {
+                *guard = Some(client);
+            }
+        }
+    }
+}
+
 /// The MCP server for Factorio control
 #[derive(Clone)]
 pub struct FactorioMcp {
     config: ConnectionConfig,
-    #[allow(dead_code)]
     client: Arc<Mutex<Option<FactorioClient>>>,
     tool_router: ToolRouter<Self>,
-}
-
-/// Chat message from a player
-#[derive(Debug, Deserialize)]
-struct ChatMessage {
-    player: String,
-    message: String,
-    #[allow(dead_code)]
-    tick: u64,
 }
 
 impl FactorioMcp {
@@ -567,44 +587,33 @@ impl FactorioMcp {
         }
     }
 
-    async fn connect(&self) -> Result<FactorioClient, String> {
-        FactorioClient::connect(&self.config.host, self.config.port, &self.config.password, &self.config.agent_id)
-            .await
-            .map_err(|e| format!("Failed to connect: {}", e))
-    }
+    /// Get a connection, reusing the cached one if available.
+    /// Returns a ClientGuard that auto-returns the connection to cache on Drop.
+    async fn connect(&self) -> Result<ClientGuard, String> {
+        // Try to reuse cached connection
+        let cached = self.client.lock().ok().and_then(|mut g| g.take());
 
-    /// Fetch pending player messages and clear them from the queue.
-    /// Returns formatted string if there are messages, None otherwise.
-    async fn fetch_player_messages(&self) -> Option<String> {
-        let mut client = self.connect().await.ok()?;
-
-        // First ensure the chat handler is registered
-        let register_lua = factorioctl::client::lua::LuaCommand::register_chat_handler();
-        let _ = client.execute_lua(&register_lua).await;
-
-        // Then fetch and clear messages
-        let fetch_lua = factorioctl::client::lua::LuaCommand::get_and_clear_chat_messages();
-        let response = client.execute_lua(&fetch_lua).await.ok()?;
-
-        let messages: Vec<ChatMessage> = serde_json::from_str(&response).ok()?;
-
-        if messages.is_empty() {
-            None
+        let client = if let Some(c) = cached {
+            c
         } else {
-            let formatted: Vec<String> = messages
-                .iter()
-                .map(|m| format!("[{}]: {}", m.player, m.message))
-                .collect();
-            Some(format!("\n\n--- Player Messages ---\n{}", formatted.join("\n")))
-        }
+            FactorioClient::connect(
+                &self.config.host, self.config.port,
+                &self.config.password, &self.config.agent_id,
+            )
+            .await
+            .map_err(|e| format!("Failed to connect: {}", e))?
+        };
+
+        Ok(ClientGuard {
+            cache: Arc::clone(&self.client),
+            client: Some(client),
+        })
     }
 
-    /// Append any pending player messages to a result string
+    /// Pass-through for tool results. Player messages come through the mod
+    /// GUI bridge, so we don't need to poll RCON for them on every tool call.
     async fn with_player_messages(&self, result: String) -> String {
-        match self.fetch_player_messages().await {
-            Some(msgs) => format!("{}{}", result, msgs),
-            None => result,
-        }
+        result
     }
 }
 
@@ -1065,6 +1074,7 @@ impl FactorioMcp {
                     "y": status.position.as_ref().map(|p| p.y),
                     "health": status.health,
                     "walking": status.walking,
+                    "surface": status.surface,
                 });
                 serde_json::to_string_pretty(&info).unwrap_or_else(|e| format!("Error: {}", e))
             }
@@ -1774,19 +1784,10 @@ impl FactorioMcp {
         self.with_player_messages(result).await
     }
 
-    /// Execute raw Lua command.
-    #[tool(description = "Execute a raw Lua command. Use with caution - for advanced operations.")]
-    async fn execute_lua(&self, Parameters(params): Parameters<ExecuteLuaParams>) -> String {
-        let mut client = match self.connect().await {
-            Ok(c) => c,
-            Err(e) => return self.with_player_messages(format!("Error: {}", e)).await,
-        };
-
-        let result = match client.execute_lua(&params.lua).await {
-            Ok(result) => result,
-            Err(e) => format!("Error: {}", e),
-        };
-        self.with_player_messages(result).await
+    /// Execute raw Lua command — disabled in multi-agent mode to prevent desync.
+    #[tool(description = "Execute a raw Lua command. DISABLED: This tool is not available. Use the dedicated tools instead.")]
+    async fn execute_lua(&self, Parameters(_params): Parameters<ExecuteLuaParams>) -> String {
+        "Error: execute_lua is disabled. Use the dedicated factorioctl tools (get_entities, walk_to, place_entity, mine_at, craft, etc.) instead of raw Lua.".to_string()
     }
 
     /// Broadcast a thought or message to the human player.
@@ -1824,7 +1825,7 @@ impl FactorioMcp {
                 let escaped = params.message.replace('\\', "\\\\").replace('"', "\\\"");
                 let lua = format!(
                     r#"
-local c = factorioctl_get_character("{}")
+local c = (global.factorioctl_characters or {{}})["{}"]
 if c and c.valid then
     c.surface.create_entity{{
         name = "flying-text",

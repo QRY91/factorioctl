@@ -413,7 +413,7 @@ impl FactorioClient {
         // Mine using mine_entity (instant but reliable), also handles items on ground
         let mine_lua = format!(
             r#"
-local c = factorioctl_get_character("{}")
+local c = (global.factorioctl_characters or {{}})["{}"]
 if not (c and c.valid) then
     rcon.print('{{"success": false, "error": "No character"}}')
     return
@@ -506,7 +506,7 @@ rcon.print('{{"success": true, "mined": ' .. mined .. ', "picked_up": ' .. picke
             // Find nearest entity of type
             let find_lua = format!(
                 r#"
-local c = factorioctl_get_character("{}")
+local c = (global.factorioctl_characters or {{}})["{}"]
 if not (c and c.valid) then rcon.print("error") return end
 local surface = c.surface
 
@@ -813,7 +813,7 @@ end
     /// Get character's current position (uses first connected player or spawned character)
     pub async fn get_character_position(&mut self) -> Result<Position> {
         let lua = format!(r#"
-local c = factorioctl_get_character("{}")
+local c = (global.factorioctl_characters or {{}})["{}"]
 if c and c.valid then
     rcon.print(c.position.x .. "," .. c.position.y)
 else
@@ -923,7 +923,7 @@ end
         let mut overshoot_count = 0;
 
         // Helper to stop walking
-        let stop_lua = format!("local c = factorioctl_get_character(\"{}\") if c and c.valid then c.walking_state = {{walking=false}} end", self.agent_id);
+        let stop_lua = format!("local c = (global.factorioctl_characters or {{}})[\"{}\"] if c and c.valid then c.walking_state = {{walking=false}} end", self.agent_id);
 
         for i in 0..500 {
             let pos = self.get_character_position().await?;
@@ -1005,7 +1005,7 @@ end
 
             // Set walking state using Factorio's defines.direction
             let lua = format!(
-                r#"local c = factorioctl_get_character("{}")
+                r#"local c = (global.factorioctl_characters or {{}})["{}"]
 if c and c.valid then c.walking_state = {{walking=true, direction=defines.direction.{}}} end"#,
                 self.agent_id, dir_name
             );
@@ -1015,7 +1015,7 @@ if c and c.valid then c.walking_state = {{walking=true, direction=defines.direct
         }
 
         // Timeout
-        let timeout_stop = format!("local c = factorioctl_get_character(\"{}\") if c and c.valid then c.walking_state = {{walking=false}} end", self.agent_id);
+        let timeout_stop = format!("local c = (global.factorioctl_characters or {{}})[\"{}\"] if c and c.valid then c.walking_state = {{walking=false}} end", self.agent_id);
         self.execute_lua(&timeout_stop).await?;
         let pos = self.get_character_position().await?;
         Ok(WalkResult {
@@ -1040,7 +1040,7 @@ if c and c.valid then c.walking_state = {{walking=true, direction=defines.direct
             // Find nearest resource
             let find_lua = format!(
                 r#"
-local c = factorioctl_get_character("{}")
+local c = (global.factorioctl_characters or {{}})["{}"]
 if not (c and c.valid) then rcon.print("error") return end
 local surface = c.surface
 
@@ -1093,7 +1093,7 @@ end
             // Mine the resource using mine_entity (instant but reliable)
             let mine_lua = format!(
                 r#"
-local c = factorioctl_get_character("{}")
+local c = (global.factorioctl_characters or {{}})["{}"]
 if not (c and c.valid) then
     rcon.print("no_char")
     return
@@ -1125,7 +1125,7 @@ end
 
         // Get final inventory
         let inv_lua = format!(r#"
-local c = factorioctl_get_character("{}")
+local c = (global.factorioctl_characters or {{}})["{}"]
 if not (c and c.valid) then rcon.print('{{"items":[]}}') return end
 local inv = c.get_main_inventory()
 local items = {{}}
@@ -1173,7 +1173,7 @@ end
 
         let lua = format!(
             r#"
-local c = factorioctl_get_character("{agent_id}")
+local c = (global.factorioctl_characters or {{}})[ "{agent_id}"]
 if not (c and c.valid) then
     rcon.print('{{"placed":0,"total":{count},"entities":[],"errors":["No character"]}}')
     return
@@ -1295,7 +1295,7 @@ rcon.print(helpers.table_to_json({{
 
         let lua = format!(
             r#"
-local c = factorioctl_get_character("{agent_id}")
+local c = (global.factorioctl_characters or {{}})[ "{agent_id}"]
 if not (c and c.valid) then
     rcon.print('{{"placed":0,"total":{count},"entities":[],"errors":["No character"]}}')
     return
