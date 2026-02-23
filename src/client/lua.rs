@@ -342,65 +342,10 @@ rcon.print(helpers.table_to_json({{
         .to_string()
     }
 
-    /// Register the multi-agent character resolution helper in Factorio's global state.
-    /// Idempotent — safe to call on every connection.
+    /// Register the multi-agent character resolution helper.
+    /// Now a no-op warmup — character state lives in mod storage, accessed via remote.call.
     pub fn register_character_helpers() -> String {
-        r#"
-if not global then global = {} end
-if not global.factorioctl_characters then global.factorioctl_characters = {} end
-if not global.factorioctl_surfaces then global.factorioctl_surfaces = {} end
-
--- Backward compat: migrate singleton character to "default" slot
-if global.factorioctl_character and global.factorioctl_character.valid then
-    if not global.factorioctl_characters["default"] then
-        global.factorioctl_characters["default"] = global.factorioctl_character
-    end
-end
-
--- Helper: resolve character for a given agent_id
--- Stored in Lua _G (NOT in global) to avoid serialization/desync in multiplayer
-factorioctl_get_character = function(agent_id)
-    agent_id = agent_id or "default"
-
-    -- For "default" agent, check connected players first (backward compat)
-    if agent_id == "default" then
-        for _, p in pairs(game.connected_players) do
-            if p.character and p.character.valid then
-                return p.character
-            end
-        end
-    end
-
-    -- Check stored character
-    local c = global.factorioctl_characters[agent_id]
-    if c and c.valid then
-        return c
-    end
-
-    -- Auto-create requires a stored surface (set by pre_place_character)
-    local surface_name = global.factorioctl_surfaces[agent_id]
-    if not surface_name then return nil end
-    local surface = game.surfaces[surface_name]
-    if not surface then return nil end
-    local offset = 0
-    for _ in pairs(global.factorioctl_characters) do offset = offset + 1 end
-    local spawn_x = offset * 5
-
-    local new_char = surface.create_entity{
-        name = "character",
-        position = {spawn_x, 0},
-        force = game.forces.player
-    }
-    if new_char then
-        global.factorioctl_characters[agent_id] = new_char
-        remote.call("claude_interface", "register_character", agent_id, new_char)
-        return new_char
-    end
-    return nil
-end
-
-rcon.print("ok")
-"#
+        r#"rcon.print("ok")"#
         .trim()
         .to_string()
     }
@@ -408,32 +353,22 @@ rcon.print("ok")
     /// List all active agent characters
     pub fn list_agents() -> String {
         r#"
-if not global or not global.factorioctl_characters then
+local chars = remote.call("claude_interface", "list_characters")
+if not chars then
     rcon.print("[]")
     return
 end
-local result = {}
-for agent_id, c in pairs(global.factorioctl_characters) do
-    if c and c.valid then
-        table.insert(result, {
-            agent_id = agent_id,
-            unit_number = c.unit_number,
-            position = { x = c.position.x, y = c.position.y },
-            health = c.health
-        })
-    end
-end
-rcon.print(helpers.table_to_json(result))
+rcon.print(chars)
 "#
         .trim()
         .to_string()
     }
 
     /// Generate Lua preamble that resolves `c` and `surface` to the character and its surface for a given agent_id.
-    /// Inlines the character lookup so it works on all multiplayer peers (no dependency on _G functions).
+    /// Uses remote.call into mod storage — synced across all multiplayer peers.
     fn character_preamble(agent_id: &str) -> String {
         format!(
-            r#"local c = (global.factorioctl_characters or {{}})["{agent_id}"]
+            r#"local c = remote.call("claude_interface", "get_character", "{agent_id}")
 if not (c and c.valid) then rcon.print('{{"error": "No character for agent {agent_id}"}}') return end
 local surface = c.surface"#,
             agent_id = agent_id
@@ -446,22 +381,20 @@ local surface = c.surface"#,
         format!(
             r#"local surface
 do
-  local c = (global.factorioctl_characters or {{}})["{agent_id}"]
+  local c = remote.call("claude_interface", "get_character", "{agent_id}")
   if c and c.valid then surface = c.surface else surface = game.surfaces[1] end
 end"#,
             agent_id = agent_id
         )
     }
 
-    /// Initialize character entity for a specific agent
+    /// Initialize character entity for a specific agent.
+    /// Checks mod storage via remote.call; creates entity only if missing.
     pub fn init_character(agent_id: &str) -> String {
         format!(
             r#"
-if not global then global = {{}} end
-if not global.factorioctl_characters then global.factorioctl_characters = {{}} end
-
 local agent_id = "{agent_id}"
-local c = global.factorioctl_characters[agent_id]
+local c = remote.call("claude_interface", "get_character", agent_id)
 if c and c.valid then
     rcon.print(helpers.table_to_json({{
         unit_number = c.unit_number,
@@ -474,23 +407,21 @@ if c and c.valid then
         agent_id = agent_id
     }}))
 else
-    local offset = 0
-    for _ in pairs(global.factorioctl_characters) do offset = offset + 1 end
-    local c = game.surfaces[1].create_entity{{
+    local new_char = game.surfaces[1].create_entity{{
         name = "character",
-        position = {{offset * 5, 0}},
+        position = {{5, 0}},
         force = game.forces.player
     }}
-    if c then
-        global.factorioctl_characters[agent_id] = c
+    if new_char then
+        remote.call("claude_interface", "register_character", agent_id, new_char)
         rcon.print(helpers.table_to_json({{
-            unit_number = c.unit_number,
-            name = c.name,
-            type = c.type,
-            position = {{ x = c.position.x, y = c.position.y }},
-            direction = c.direction,
-            health = c.health,
-            force = c.force.name,
+            unit_number = new_char.unit_number,
+            name = new_char.name,
+            type = new_char.type,
+            position = {{ x = new_char.position.x, y = new_char.position.y }},
+            direction = new_char.direction,
+            health = new_char.health,
+            force = new_char.force.name,
             agent_id = agent_id
         }}))
     else
@@ -1138,29 +1069,13 @@ end
         .to_string()
     }
 
-    /// Rotate an entity to a new direction
+    /// Rotate an entity to a new direction (queued via mod for MP determinism)
     pub fn rotate_entity(unit_number: u32, direction: u8, agent_id: &str) -> String {
         format!(
             r#"
 {}
--- Find entity by unit_number via search
-local e = nil
-for _, entity in pairs(surface.find_entities_filtered{{area={{{{-500,-500}},{{500,500}}}}}}) do
-    if entity.unit_number == {} then
-        e = entity
-        break
-    end
-end
-if e then
-    if e.supports_direction then
-        e.direction = {}
-        rcon.print("ok")
-    else
-        rcon.print('{{"error": "Entity does not support rotation"}}')
-    end
-else
-    rcon.print('{{"error": "Entity not found"}}')
-end
+remote.call("claude_interface", "queue_rotate", {}, {}, surface.name)
+rcon.print("ok")
 "#,
             Self::surface_preamble(agent_id), unit_number, direction
         )
@@ -1969,7 +1884,7 @@ for name, count in pairs(science_totals) do
 end
 
 -- Get player inventory science packs too
-local c = (global.factorioctl_characters or {})[FACTORIOCTL_AGENT_ID]
+local c = remote.call("claude_interface", "get_character", FACTORIOCTL_AGENT_ID)
 if c and c.valid then
     local inv = c.get_main_inventory()
     if inv then
@@ -2805,7 +2720,7 @@ rcon.print(helpers.table_to_json(result))
 
         format!(
             r#"
-local c = (global.factorioctl_characters or {{}})["{}"]
+local c = remote.call("claude_interface", "get_character", "{}")
 local surface = (c and c.valid) and c.surface or game.surfaces[1]
 local area = {{{{{},{}}},{{{},{}}}}}
 local clear_trees = {}

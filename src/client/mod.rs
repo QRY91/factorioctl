@@ -413,7 +413,7 @@ impl FactorioClient {
         // Mine using mine_entity (instant but reliable), also handles items on ground
         let mine_lua = format!(
             r#"
-local c = (global.factorioctl_characters or {{}})["{}"]
+local c = remote.call("claude_interface", "get_character", "{}")
 if not (c and c.valid) then
     rcon.print('{{"success": false, "error": "No character"}}')
     return
@@ -506,7 +506,7 @@ rcon.print('{{"success": true, "mined": ' .. mined .. ', "picked_up": ' .. picke
             // Find nearest entity of type
             let find_lua = format!(
                 r#"
-local c = (global.factorioctl_characters or {{}})["{}"]
+local c = remote.call("claude_interface", "get_character", "{}")
 if not (c and c.valid) then rcon.print("error") return end
 local surface = c.surface
 
@@ -813,7 +813,7 @@ end
     /// Get character's current position (uses first connected player or spawned character)
     pub async fn get_character_position(&mut self) -> Result<Position> {
         let lua = format!(r#"
-local c = (global.factorioctl_characters or {{}})["{}"]
+local c = remote.call("claude_interface", "get_character", "{}")
 if c and c.valid then
     rcon.print(c.position.x .. "," .. c.position.y)
 else
@@ -1042,7 +1042,7 @@ end
             // Find nearest resource
             let find_lua = format!(
                 r#"
-local c = (global.factorioctl_characters or {{}})["{}"]
+local c = remote.call("claude_interface", "get_character", "{}")
 if not (c and c.valid) then rcon.print("error") return end
 local surface = c.surface
 
@@ -1095,7 +1095,7 @@ end
             // Mine the resource using mine_entity (instant but reliable)
             let mine_lua = format!(
                 r#"
-local c = (global.factorioctl_characters or {{}})["{}"]
+local c = remote.call("claude_interface", "get_character", "{}")
 if not (c and c.valid) then
     rcon.print("no_char")
     return
@@ -1127,7 +1127,7 @@ end
 
         // Get final inventory
         let inv_lua = format!(r#"
-local c = (global.factorioctl_characters or {{}})["{}"]
+local c = remote.call("claude_interface", "get_character", "{}")
 if not (c and c.valid) then rcon.print('{{"items":[]}}') return end
 local inv = c.get_main_inventory()
 local items = {{}}
@@ -1175,7 +1175,7 @@ end
 
         let lua = format!(
             r#"
-local c = (global.factorioctl_characters or {{}})[ "{agent_id}"]
+local c = remote.call("claude_interface", "get_character", "{agent_id}")
 if not (c and c.valid) then
     rcon.print('{{"placed":0,"total":{count},"entities":[],"errors":["No character"]}}')
     return
@@ -1297,7 +1297,7 @@ rcon.print(helpers.table_to_json({{
 
         let lua = format!(
             r#"
-local c = (global.factorioctl_characters or {{}})[ "{agent_id}"]
+local c = remote.call("claude_interface", "get_character", "{agent_id}")
 if not (c and c.valid) then
     rcon.print('{{"placed":0,"total":{count},"entities":[],"errors":["No character"]}}')
     return

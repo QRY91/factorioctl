@@ -287,6 +287,28 @@ pub struct BroadcastThoughtParams {
     pub message: String,
 }
 
+/// Parameters for send_agent_message tool
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+pub struct SendAgentMessageParams {
+    /// Target agent name (e.g. "doug-nauvis") or "all" for broadcast
+    pub target_agent: String,
+    /// The task or message to send
+    pub message: String,
+}
+
+/// Parameters for get_agent_activity tool
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+pub struct GetAgentActivityParams {
+    /// Number of recent lines to return (default: 50)
+    #[serde(default = "default_activity_lines")]
+    pub lines: u32,
+    /// Filter to a specific agent's activity (optional)
+    #[serde(default)]
+    pub agent: Option<String>,
+}
+
+fn default_activity_lines() -> u32 { 50 }
+
 /// Parameters for belt lane contents tool
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 pub struct BeltLaneContentsParams {
@@ -1825,7 +1847,7 @@ impl FactorioMcp {
                 let escaped = params.message.replace('\\', "\\\\").replace('"', "\\\"");
                 let lua = format!(
                     r#"
-local c = (global.factorioctl_characters or {{}})["{}"]
+local c = remote.call("claude_interface", "get_character", "{}")
 if c and c.valid then
     c.surface.create_entity{{
         name = "flying-text",
@@ -2376,6 +2398,117 @@ end
             Err(e) => format!("Error: {}", e),
         };
         self.with_player_messages(result).await
+    }
+
+    // --- Orchestration Tools ---
+
+    /// Send a message to an agent via the bridge.
+    #[tool(description = "Send a message/task to an agent through the bridge. The agent will receive it as a chat message and act on it. Use target_agent='all' to broadcast to all agents. Messages appear in bridge logs and the agent's in-game chat tab.")]
+    async fn send_agent_message(&self, Parameters(params): Parameters<SendAgentMessageParams>) -> String {
+        let mut client = match self.connect().await {
+            Ok(c) => c,
+            Err(e) => return format!("Error: {}", e),
+        };
+
+        let from_name = &self.config.agent_id;
+        let escaped_from = from_name.replace('\\', "\\\\").replace('"', "\\\"");
+        let escaped_target = params.target_agent.replace('\\', "\\\\").replace('"', "\\\"");
+        let escaped_msg = params.message.replace('\\', "\\\\").replace('"', "\\\"");
+
+        let lua = format!(
+            r#"remote.call("claude_interface", "inject_message", "{}", "{}", "{}")"#,
+            escaped_from, escaped_target, escaped_msg
+        );
+
+        match client.execute_lua(&lua).await {
+            Ok(_) => format!("Message sent to '{}'", params.target_agent),
+            Err(e) => format!("Error sending message: {}", e),
+        }
+    }
+
+    /// Read recent agent activity from bridge logs.
+    #[tool(description = "Read recent agent activity from the bridge log. Shows player/supervisor messages, tool calls, completions, and agent responses. Use this to monitor what agents are doing.")]
+    async fn get_agent_activity(&self, Parameters(params): Parameters<GetAgentActivityParams>) -> String {
+        // Find the latest bridge log
+        let log_dir = std::env::var("FACTORIO_BRIDGE_LOG_DIR")
+            .unwrap_or_else(|_| "logs".to_string());
+        let log_path = std::path::Path::new(&log_dir);
+
+        if !log_path.exists() {
+            return "Error: log directory not found. Set FACTORIO_BRIDGE_LOG_DIR or ensure ./logs/ exists.".to_string();
+        }
+
+        // Find latest bridge-*.log file
+        let mut logs: Vec<_> = match std::fs::read_dir(log_path) {
+            Ok(entries) => entries
+                .filter_map(|e| e.ok())
+                .filter(|e| {
+                    e.file_name().to_string_lossy().starts_with("bridge-")
+                        && e.file_name().to_string_lossy().ends_with(".log")
+                })
+                .collect(),
+            Err(e) => return format!("Error reading log dir: {}", e),
+        };
+
+        if logs.is_empty() {
+            return "No bridge logs found. Is the bridge running?".to_string();
+        }
+
+        logs.sort_by_key(|e| e.file_name().to_string_lossy().to_string());
+        let latest = logs.last().unwrap();
+
+        let content = match std::fs::read_to_string(latest.path()) {
+            Ok(c) => c,
+            Err(e) => return format!("Error reading log: {}", e),
+        };
+
+        let all_lines: Vec<&str> = content.lines().collect();
+
+        // Filter for meaningful activity lines
+        let meaningful: Vec<&str> = all_lines
+            .iter()
+            .filter(|line| {
+                let l = line.trim();
+                // Player/supervisor messages
+                l.contains(" -> ") && l.starts_with('[')
+                // Tool calls
+                || l.contains("] tool: ")
+                // Completions
+                || l.contains("] done: ")
+                // Agent responses
+                || l.starts_with('[') && l.contains("] ") && !l.contains("Info ") && !l.contains("Error ")
+                // Spawning
+                || l.contains("Spawning claude")
+                // Action complete
+                || l.contains("(action complete)")
+            })
+            .copied()
+            .collect();
+
+        // Apply agent filter if specified
+        let filtered: Vec<&str> = if let Some(ref agent) = params.agent {
+            let agent_lower = agent.to_lowercase();
+            meaningful
+                .into_iter()
+                .filter(|line| line.to_lowercase().contains(&agent_lower))
+                .collect()
+        } else {
+            meaningful
+        };
+
+        // Take last N lines
+        let n = params.lines as usize;
+        let start = if filtered.len() > n { filtered.len() - n } else { 0 };
+        let result: Vec<&str> = filtered[start..].to_vec();
+
+        if result.is_empty() {
+            return "No recent agent activity found.".to_string();
+        }
+
+        format!("Recent activity ({} lines from {}):\n\n{}",
+            result.len(),
+            latest.file_name().to_string_lossy(),
+            result.join("\n"))
     }
 }
 
