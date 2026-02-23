@@ -1119,10 +1119,27 @@ if not inv then
     return
 end
 
-local inserted = inv.insert{{ name = "{}", count = {} }}
-rcon.print(helpers.table_to_json({{ inserted = inserted }}))
+-- Check agent character has the items to insert
+local player_inv = c.get_main_inventory()
+if not player_inv then
+    rcon.print('{{"error": "Agent has no inventory"}}')
+    return
+end
+local available = player_inv.get_item_count("{}")
+if available < 1 then
+    rcon.print('{{"error": "Item not in agent inventory"}}')
+    return
+end
+local to_insert = math.min({}, available)
+
+local inserted = inv.insert{{ name = "{}", count = to_insert }}
+-- Deduct inserted items from agent character inventory
+if inserted > 0 then
+    player_inv.remove{{ name = "{}", count = inserted }}
+end
+rcon.print("Inserted " .. inserted .. " {} into entity")
 "#,
-            Self::surface_preamble(agent_id), unit_number, inv_define, item, count
+            Self::character_preamble(agent_id), unit_number, inv_define, item, count, item, item, item
         )
         .trim()
         .to_string()
@@ -1164,15 +1181,10 @@ if not inv then
     return
 end
 
-local player = game.players[1]
-if not player or not player.character then
-    rcon.print('{{"error": "No player character found"}}')
-    return
-end
-
-local player_inv = player.get_main_inventory()
+-- Use agent character inventory instead of game.players[1]
+local player_inv = c.get_main_inventory()
 if not player_inv then
-    rcon.print('{{"error": "Player has no inventory"}}')
+    rcon.print('{{"error": "Agent has no inventory"}}')
     return
 end
 
@@ -1188,7 +1200,7 @@ end
 -- Remove from entity inventory
 local removed = inv.remove{{ name = "{}", count = to_extract }}
 
--- Insert into player inventory
+-- Insert into agent character inventory
 local inserted = player_inv.insert{{ name = "{}", count = removed }}
 
 -- If we couldn't insert all, put the remainder back
@@ -1198,7 +1210,7 @@ end
 
 rcon.print(helpers.table_to_json({{ extracted = inserted, available = available }}))
 "#,
-            Self::surface_preamble(agent_id), unit_number, inv_define, item, count, item, item, item
+            Self::character_preamble(agent_id), unit_number, inv_define, item, count, item, item, item
         )
         .trim()
         .to_string()

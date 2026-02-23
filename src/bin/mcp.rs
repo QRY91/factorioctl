@@ -559,6 +559,63 @@ pub struct ClearAreaParams {
 fn default_clear_trees() -> bool { true }
 fn default_clear_rocks() -> bool { true }
 
+/// Parameters for place_blueprint tool
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+pub struct PlaceBlueprintParams {
+    /// Blueprint name (previously saved with save_blueprint)
+    pub name: String,
+    /// X coordinate to place at
+    pub x: f64,
+    /// Y coordinate to place at
+    pub y: f64,
+    /// Direction: "north", "east", "south", "west" (default: north)
+    #[serde(default)]
+    pub direction: String,
+}
+
+/// Parameters for import_blueprint tool
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+pub struct ImportBlueprintParams {
+    /// Factorio blueprint string (base64-encoded, starts with '0')
+    pub blueprint_string: String,
+    /// X coordinate to place at
+    pub x: f64,
+    /// Y coordinate to place at
+    pub y: f64,
+    /// Direction: "north", "east", "south", "west" (default: north)
+    #[serde(default)]
+    pub direction: String,
+}
+
+/// Parameters for save_blueprint tool
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+pub struct SaveBlueprintParams {
+    /// Name to save the blueprint as
+    pub name: String,
+    /// Left X coordinate of area to capture
+    pub x1: f64,
+    /// Top Y coordinate of area to capture
+    pub y1: f64,
+    /// Right X coordinate of area to capture
+    pub x2: f64,
+    /// Bottom Y coordinate of area to capture
+    pub y2: f64,
+}
+
+/// Parameters for get_blueprint tool
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+pub struct GetBlueprintParams {
+    /// Blueprint name to retrieve
+    pub name: String,
+}
+
+/// Parameters for delete_blueprint tool
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+pub struct DeleteBlueprintParams {
+    /// Blueprint name to delete
+    pub name: String,
+}
+
 // === The MCP Server ===
 
 /// RAII guard that returns a FactorioClient to the cache on Drop.
@@ -2509,6 +2566,141 @@ end
             result.len(),
             latest.file_name().to_string_lossy(),
             result.join("\n"))
+    }
+
+    // --- Blueprint Tools ---
+
+    /// Place a previously saved blueprint at a position. Blueprints are saved in the game's mod storage and persist across saves. Use save_blueprint to capture layouts from the world, then place_blueprint to stamp them down elsewhere. Ghost entities are created that can be built over by bots or manually.
+    #[tool(description = "Place a saved blueprint at a position. The blueprint must have been previously saved with save_blueprint. Creates ghost entities at the target location. Use list_blueprints to see available blueprints.")]
+    async fn place_blueprint(&self, Parameters(params): Parameters<PlaceBlueprintParams>) -> String {
+        let mut client = match self.connect().await {
+            Ok(c) => c,
+            Err(e) => return self.with_player_messages(format!("Error: {}", e)).await,
+        };
+
+        let position = Position::new(params.x, params.y);
+        let direction = if params.direction.is_empty() {
+            0
+        } else {
+            match Direction::parse(&params.direction) {
+                Some(d) => d.to_factorio(),
+                None => return self.with_player_messages(format!(
+                    "Invalid direction '{}'. Use: north, east, south, west",
+                    params.direction
+                )).await,
+            }
+        };
+
+        let result = match client.place_blueprint(&params.name, position, direction).await {
+            Ok(r) => serde_json::to_string_pretty(&r).unwrap_or_else(|e| format!("Error: {}", e)),
+            Err(e) => format!("Error: {}", e),
+        };
+        self.with_player_messages(result).await
+    }
+
+    /// Place a blueprint from a raw Factorio blueprint string. The string is the base64-encoded format used by Factorio's clipboard (starts with '0'). Use this to place blueprints from external sources without saving them first.
+    #[tool(description = "Place a blueprint from a raw Factorio blueprint string at a position. The string is the base64-encoded format from Factorio's clipboard. Creates ghost entities at the target location. Useful for placing blueprints from external libraries.")]
+    async fn import_blueprint(&self, Parameters(params): Parameters<ImportBlueprintParams>) -> String {
+        let mut client = match self.connect().await {
+            Ok(c) => c,
+            Err(e) => return self.with_player_messages(format!("Error: {}", e)).await,
+        };
+
+        let position = Position::new(params.x, params.y);
+        let direction = if params.direction.is_empty() {
+            0
+        } else {
+            match Direction::parse(&params.direction) {
+                Some(d) => d.to_factorio(),
+                None => return self.with_player_messages(format!(
+                    "Invalid direction '{}'. Use: north, east, south, west",
+                    params.direction
+                )).await,
+            }
+        };
+
+        let result = match client.import_blueprint(&params.blueprint_string, position, direction).await {
+            Ok(r) => serde_json::to_string_pretty(&r).unwrap_or_else(|e| format!("Error: {}", e)),
+            Err(e) => format!("Error: {}", e),
+        };
+        self.with_player_messages(result).await
+    }
+
+    /// Save entities in a world area as a named blueprint. The blueprint is stored in the game's mod storage and persists across saves. Use this to capture working factory layouts for reuse.
+    #[tool(description = "Save entities in a world area as a named blueprint. Captures all entities in the rectangle defined by (x1,y1)-(x2,y2). The blueprint persists in the game save and can be placed later with place_blueprint.")]
+    async fn save_blueprint(&self, Parameters(params): Parameters<SaveBlueprintParams>) -> String {
+        let mut client = match self.connect().await {
+            Ok(c) => c,
+            Err(e) => return self.with_player_messages(format!("Error: {}", e)).await,
+        };
+
+        let area = Area {
+            left_top: Position::new(params.x1, params.y1),
+            right_bottom: Position::new(params.x2, params.y2),
+        };
+
+        let result = match client.save_blueprint(&params.name, area).await {
+            Ok(r) => serde_json::to_string_pretty(&r).unwrap_or_else(|e| format!("Error: {}", e)),
+            Err(e) => format!("Error: {}", e),
+        };
+        self.with_player_messages(result).await
+    }
+
+    /// List all saved blueprints in the game's mod storage.
+    #[tool(description = "List all saved blueprints. Returns name and entity count for each. These can be placed with place_blueprint.")]
+    async fn list_blueprints(&self) -> String {
+        let mut client = match self.connect().await {
+            Ok(c) => c,
+            Err(e) => return self.with_player_messages(format!("Error: {}", e)).await,
+        };
+
+        let result = match client.list_blueprints().await {
+            Ok(blueprints) => {
+                if blueprints.is_empty() {
+                    "No saved blueprints.".to_string()
+                } else {
+                    serde_json::to_string_pretty(&blueprints).unwrap_or_else(|e| format!("Error: {}", e))
+                }
+            }
+            Err(e) => format!("Error: {}", e),
+        };
+        self.with_player_messages(result).await
+    }
+
+    /// Get a saved blueprint as a Factorio blueprint string. Returns the base64-encoded string that can be shared or imported.
+    #[tool(description = "Get a saved blueprint as a Factorio blueprint string. Returns the base64-encoded string and entity count. The string can be shared or used with import_blueprint.")]
+    async fn get_blueprint(&self, Parameters(params): Parameters<GetBlueprintParams>) -> String {
+        let mut client = match self.connect().await {
+            Ok(c) => c,
+            Err(e) => return self.with_player_messages(format!("Error: {}", e)).await,
+        };
+
+        let result = match client.get_blueprint(&params.name).await {
+            Ok(r) => serde_json::to_string_pretty(&r).unwrap_or_else(|e| format!("Error: {}", e)),
+            Err(e) => format!("Error: {}", e),
+        };
+        self.with_player_messages(result).await
+    }
+
+    /// Delete a saved blueprint from the game's mod storage.
+    #[tool(description = "Delete a saved blueprint by name.")]
+    async fn delete_blueprint(&self, Parameters(params): Parameters<DeleteBlueprintParams>) -> String {
+        let mut client = match self.connect().await {
+            Ok(c) => c,
+            Err(e) => return self.with_player_messages(format!("Error: {}", e)).await,
+        };
+
+        let result = match client.delete_blueprint(&params.name).await {
+            Ok(success) => {
+                if success {
+                    format!("Blueprint '{}' deleted.", params.name)
+                } else {
+                    format!("Blueprint '{}' not found.", params.name)
+                }
+            }
+            Err(e) => format!("Error: {}", e),
+        };
+        self.with_player_messages(result).await
     }
 }
 
