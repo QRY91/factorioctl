@@ -393,6 +393,7 @@ factorioctl_get_character = function(agent_id)
     }
     if new_char then
         global.factorioctl_characters[agent_id] = new_char
+        remote.call("claude_interface", "register_character", agent_id, new_char)
         return new_char
     end
     return nil

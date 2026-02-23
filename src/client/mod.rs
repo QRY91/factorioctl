@@ -914,6 +914,7 @@ end
     }
 
     /// Smooth walk to a target position (direct, no pathfinding)
+    /// Uses mod's on_tick queue for walking_state changes to prevent multiplayer desync.
     pub async fn walk_to(&mut self, target: Position, _run: bool) -> Result<WalkResult> {
         let mut total_distance = 0.0;
         let start_pos = self.get_character_position().await?;
@@ -922,8 +923,11 @@ end
         let mut stuck_count = 0;
         let mut overshoot_count = 0;
 
-        // Helper to stop walking
-        let stop_lua = format!("local c = (global.factorioctl_characters or {{}})[\"{}\"] if c and c.valid then c.walking_state = {{walking=false}} end", self.agent_id);
+        // Use remote.call to route walking through mod's on_tick (deterministic MP)
+        let stop_lua = format!(
+            r#"remote.call("claude_interface", "stop_walk", "{}")"#,
+            self.agent_id
+        );
 
         for i in 0..500 {
             let pos = self.get_character_position().await?;
@@ -1003,10 +1007,9 @@ end
                 }
             };
 
-            // Set walking state using Factorio's defines.direction
+            // Set walking state via mod's remote interface (processed in on_tick for MP determinism)
             let lua = format!(
-                r#"local c = (global.factorioctl_characters or {{}})["{}"]
-if c and c.valid then c.walking_state = {{walking=true, direction=defines.direction.{}}} end"#,
+                r#"remote.call("claude_interface", "set_walk", "{}", defines.direction.{})"#,
                 self.agent_id, dir_name
             );
             self.execute_lua(&lua).await?;
@@ -1015,8 +1018,7 @@ if c and c.valid then c.walking_state = {{walking=true, direction=defines.direct
         }
 
         // Timeout
-        let timeout_stop = format!("local c = (global.factorioctl_characters or {{}})[\"{}\"] if c and c.valid then c.walking_state = {{walking=false}} end", self.agent_id);
-        self.execute_lua(&timeout_stop).await?;
+        self.execute_lua(&stop_lua).await?;
         let pos = self.get_character_position().await?;
         Ok(WalkResult {
             arrived: false,
